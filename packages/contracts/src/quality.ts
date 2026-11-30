@@ -214,6 +214,70 @@ export const reviewResultSchema = z
     'Passing review cannot contain failed or inconclusive checks.',
   );
 
+const repairCategorySchema = z.enum([
+  'plan',
+  'capture',
+  'voice',
+  'alignment',
+  'timeline',
+  'composition',
+  'mix',
+  'render',
+]);
+const repairPlanBase = {
+  schemaVersion: z.literal(1),
+  jobId: idSchema,
+  variantId: idSchema,
+  profileId: idSchema,
+  profileRevision: positiveIntegerSchema,
+  repairsUsed: z.number().int().min(0).max(20),
+  maxRepairs: z.number().int().min(0).max(20),
+  blockingFindingIds: z.array(idSchema).max(10_000),
+};
+const stageIdsSchema = z.array(idSchema).max(10_000);
+export const repairPlanSchema = z.discriminatedUnion('decision', [
+  z.strictObject({ ...repairPlanBase, decision: z.literal('clear') }),
+  z.strictObject({
+    ...repairPlanBase,
+    decision: z.literal('repair'),
+    round: positiveIntegerSchema,
+    mappings: z
+      .array(
+        z.strictObject({
+          findingId: idSchema,
+          code: z.string().regex(/^[A-Z][A-Z0-9_]{0,99}$/),
+          sceneId: idSchema.nullable(),
+          category: repairCategorySchema,
+          stageIds: stageIdsSchema.min(1),
+        }),
+      )
+      .min(1)
+      .max(10_000),
+    /** Every stage whose attempts are invalidated and rerun, in dependency order. */
+    rerunStageIds: stageIdsSchema.min(1),
+    /** Quality-phase subset of the rerun stages: checks that must pass again, including fresh review. */
+    recheckStageIds: stageIdsSchema,
+    /** Stages with a succeeded attempt matching their current input digest that stay valid. */
+    reusedStageIds: stageIdsSchema,
+  }),
+  z.strictObject({
+    ...repairPlanBase,
+    decision: z.literal('renewed-approval'),
+    approvalScope: z.enum(['production', 'repair']),
+    materialFindingIds: z.array(idSchema).max(10_000),
+    /** Stages that would rerun once the matching approval is granted. */
+    rerunStageIds: stageIdsSchema.min(1),
+  }),
+  z.strictObject({
+    ...repairPlanBase,
+    decision: z.literal('needs-attention'),
+    reason: z.enum(['REPAIRS_EXHAUSTED', 'FINDING_NOT_REPAIRABLE', 'REPAIR_STAGE_MISSING']),
+    unresolvedFindingIds: z.array(idSchema).min(1).max(10_000),
+    delivery: z.literal('needs-attention'),
+    previewRetained: z.literal(true),
+  }),
+]);
+
 export type QualityProfile = z.infer<typeof qualityProfileSchema>;
 export type TechnicalQualityThresholds = z.infer<typeof technicalQualityThresholdsSchema>;
 export type QualityFinding = z.infer<typeof qualityFindingSchema>;
@@ -223,3 +287,5 @@ export type EditorialReviewCheck = z.infer<typeof editorialReviewCheckSchema>;
 export type ReviewerTaskPack = z.infer<typeof reviewerTaskPackSchema>;
 export type ReviewResult = z.infer<typeof reviewResultSchema>;
 export type ReviewModality = z.infer<typeof reviewModalitySchema>;
+export type RepairCategory = z.infer<typeof repairCategorySchema>;
+export type RepairPlan = z.infer<typeof repairPlanSchema>;

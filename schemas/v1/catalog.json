@@ -9253,6 +9253,346 @@
       ],
       "additionalProperties": false
     },
+    "DeliveryQualityManifest": {
+      "$id": "urn:tutorialx:schema:1:DeliveryQualityManifest",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "jobId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "planId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "planRevision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "variantId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "settingsDigest": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "profileId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "profileRevision": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "outcome": {
+          "type": "string",
+          "const": "ready"
+        },
+        "format": {
+          "type": "object",
+          "properties": {
+            "container": {
+              "type": "string",
+              "enum": [
+                "mp4",
+                "webm"
+              ]
+            },
+            "codec": {
+              "type": "string",
+              "enum": [
+                "h264",
+                "h265",
+                "vp9",
+                "av1"
+              ]
+            },
+            "videoCodec": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "width": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "height": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "frameRate": {
+              "type": "object",
+              "properties": {
+                "numerator": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 240000
+                },
+                "denominator": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000
+                }
+              },
+              "required": [
+                "numerator",
+                "denominator"
+              ],
+              "additionalProperties": false
+            },
+            "durationUs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "audioCodec": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "sampleRate": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "channels": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 64
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "container",
+            "codec",
+            "videoCodec",
+            "width",
+            "height",
+            "frameRate",
+            "durationUs",
+            "audioCodec",
+            "sampleRate",
+            "channels"
+          ],
+          "additionalProperties": false
+        },
+        "technical": {
+          "type": "object",
+          "properties": {
+            "videoArtifactId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "videoDigest": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "checks": {
+              "minItems": 1,
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "pass"
+                  }
+                },
+                "required": [
+                  "id",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "videoArtifactId",
+            "videoDigest",
+            "checks"
+          ],
+          "additionalProperties": false
+        },
+        "editorial": {
+          "type": "object",
+          "properties": {
+            "reviewPackId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "checks": {
+              "minItems": 1,
+              "maxItems": 7,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "accuracy",
+                  "demo-success",
+                  "narration-fidelity",
+                  "framing",
+                  "captions",
+                  "pacing",
+                  "masking"
+                ]
+              }
+            },
+            "reviews": {
+              "minItems": 1,
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "reviewResultId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "reviewerId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "const": "pass"
+                  }
+                },
+                "required": [
+                  "reviewResultId",
+                  "reviewerId",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "coveredSceneIds": {
+              "minItems": 1,
+              "maxItems": 2000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            }
+          },
+          "required": [
+            "reviewPackId",
+            "checks",
+            "reviews",
+            "coveredSceneIds"
+          ],
+          "additionalProperties": false
+        },
+        "warnings": {
+          "maxItems": 10000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "findingId": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              },
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,99}$"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              }
+            },
+            "required": [
+              "findingId",
+              "code",
+              "severity",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "limitations": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          }
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "id",
+        "createdAt",
+        "jobId",
+        "planId",
+        "planRevision",
+        "variantId",
+        "settingsDigest",
+        "profileId",
+        "profileRevision",
+        "outcome",
+        "format",
+        "technical",
+        "editorial",
+        "warnings",
+        "limitations"
+      ],
+      "additionalProperties": false
+    },
     "DoctorInput": {
       "$id": "urn:tutorialx:schema:1:DoctorInput",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -33903,6 +34243,402 @@
         "diagnostics"
       ],
       "additionalProperties": false
+    },
+    "RepairPlan": {
+      "$id": "urn:tutorialx:schema:1:RepairPlan",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "jobId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "variantId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileRevision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "repairsUsed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "maxRepairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "blockingFindingIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "decision": {
+              "type": "string",
+              "const": "clear"
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "jobId",
+            "variantId",
+            "profileId",
+            "profileRevision",
+            "repairsUsed",
+            "maxRepairs",
+            "blockingFindingIds",
+            "decision"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "jobId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "variantId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileRevision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "repairsUsed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "maxRepairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "blockingFindingIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "decision": {
+              "type": "string",
+              "const": "repair"
+            },
+            "round": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "mappings": {
+              "minItems": 1,
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "findingId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "pattern": "^[A-Z][A-Z0-9_]{0,99}$"
+                  },
+                  "sceneId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "plan",
+                      "capture",
+                      "voice",
+                      "alignment",
+                      "timeline",
+                      "composition",
+                      "mix",
+                      "render"
+                    ]
+                  },
+                  "stageIds": {
+                    "minItems": 1,
+                    "maxItems": 10000,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                    }
+                  }
+                },
+                "required": [
+                  "findingId",
+                  "code",
+                  "sceneId",
+                  "category",
+                  "stageIds"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "rerunStageIds": {
+              "minItems": 1,
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "recheckStageIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "reusedStageIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "jobId",
+            "variantId",
+            "profileId",
+            "profileRevision",
+            "repairsUsed",
+            "maxRepairs",
+            "blockingFindingIds",
+            "decision",
+            "round",
+            "mappings",
+            "rerunStageIds",
+            "recheckStageIds",
+            "reusedStageIds"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "jobId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "variantId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileRevision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "repairsUsed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "maxRepairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "blockingFindingIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "decision": {
+              "type": "string",
+              "const": "renewed-approval"
+            },
+            "approvalScope": {
+              "type": "string",
+              "enum": [
+                "production",
+                "repair"
+              ]
+            },
+            "materialFindingIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "rerunStageIds": {
+              "minItems": 1,
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "jobId",
+            "variantId",
+            "profileId",
+            "profileRevision",
+            "repairsUsed",
+            "maxRepairs",
+            "blockingFindingIds",
+            "decision",
+            "approvalScope",
+            "materialFindingIds",
+            "rerunStageIds"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "schemaVersion": {
+              "type": "number",
+              "const": 1
+            },
+            "jobId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "variantId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileId": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "profileRevision": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "repairsUsed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "maxRepairs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            "blockingFindingIds": {
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "decision": {
+              "type": "string",
+              "const": "needs-attention"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "REPAIRS_EXHAUSTED",
+                "FINDING_NOT_REPAIRABLE",
+                "REPAIR_STAGE_MISSING"
+              ]
+            },
+            "unresolvedFindingIds": {
+              "minItems": 1,
+              "maxItems": 10000,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+              }
+            },
+            "delivery": {
+              "type": "string",
+              "const": "needs-attention"
+            },
+            "previewRetained": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "required": [
+            "schemaVersion",
+            "jobId",
+            "variantId",
+            "profileId",
+            "profileRevision",
+            "repairsUsed",
+            "maxRepairs",
+            "blockingFindingIds",
+            "decision",
+            "reason",
+            "unresolvedFindingIds",
+            "delivery",
+            "previewRetained"
+          ],
+          "additionalProperties": false
+        }
+      ]
     },
     "ResearchAssessment": {
       "$id": "urn:tutorialx:schema:1:ResearchAssessment",

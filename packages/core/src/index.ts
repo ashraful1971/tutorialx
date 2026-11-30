@@ -1,4 +1,6 @@
 export type { ContractVersion } from '@tutorialx/contracts';
+export * from './delivery/current.js';
+export * from './delivery/package.js';
 export * from './jobs/artifact-acceptance.js';
 export * from './jobs/invalidation.js';
 export * from './jobs/lineage.js';
@@ -21,6 +23,7 @@ export * from './providers/requirements.js';
 export * from './providers/selection.js';
 export * from './providers/wiring.js';
 export * from './quality/editorial-review.js';
+export * from './quality/repair.js';
 export * from './quality/review-pack.js';
 export * from './quality/technical.js';
 export * from './research/assets.js';

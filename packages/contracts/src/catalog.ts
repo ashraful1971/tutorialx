@@ -30,6 +30,7 @@ import {
 import { CONTRACT_VERSION } from './common.js';
 import { compositionGraphSchema, trustedTemplateSchema } from './composition.js';
 import { deliveryManifestSchema } from './delivery.js';
+import { deliveryQualityManifestSchema } from './delivery-package.js';
 import { doctorInputSchema, doctorReportSchema } from './doctor.js';
 import {
   executionEventSchema,
@@ -75,6 +76,7 @@ import {
 import {
   qualityFindingSchema,
   qualityProfileSchema,
+  repairPlanSchema,
   reviewerTaskPackSchema,
   reviewPackSchema,
   reviewResultSchema,
@@ -148,6 +150,7 @@ export const PUBLIC_SCHEMAS = {
   CostEstimate: costEstimateSchema,
   CurrentDeliveryPointer: currentDeliveryPointerSchema,
   DeliveryManifest: deliveryManifestSchema,
+  DeliveryQualityManifest: deliveryQualityManifestSchema,
   DoctorInput: doctorInputSchema,
   DoctorReport: doctorReportSchema,
   EffectiveSettings: effectiveSettingsSchema,
@@ -173,6 +176,7 @@ export const PUBLIC_SCHEMAS = {
   ProviderRequirements: providerRequirementsSchema,
   QualityFinding: qualityFindingSchema,
   QualityProfile: qualityProfileSchema,
+  RepairPlan: repairPlanSchema,
   ReviewPack: reviewPackSchema,
   ReviewerTaskPack: reviewerTaskPackSchema,
   ReaderResult: readerResultSchema,
