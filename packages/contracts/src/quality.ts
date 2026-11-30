@@ -9,6 +9,15 @@ import {
 import { type TimeRange, timeRangeSchema } from './timeline.js';
 
 export const reviewModalitySchema = z.enum(['text', 'image', 'audio', 'video']);
+export const editorialReviewCheckSchema = z.enum([
+  'accuracy',
+  'demo-success',
+  'narration-fidelity',
+  'framing',
+  'captions',
+  'pacing',
+  'masking',
+]);
 export const technicalQualityThresholdsSchema = z.strictObject({
   blankMinDurationUs: positiveIntegerSchema,
   frozenMinDurationUs: positiveIntegerSchema,
@@ -146,6 +155,33 @@ export const reviewPackSchema = z
     );
   }, 'Review evidence and coverage must remain inside their scene and reference known evidence.');
 
+export const reviewerTaskPackSchema = z.strictObject({
+  ...recordShape,
+  jobId: idSchema,
+  planRevision: positiveIntegerSchema,
+  variantId: idSchema,
+  profileId: idSchema,
+  profileRevision: positiveIntegerSchema,
+  reviewPackId: idSchema,
+  reviewerId: idSchema,
+  producerActorId: idSchema,
+  reviewerModalities: z.array(reviewModalitySchema).min(1).max(4),
+  requiredChecks: z.array(editorialReviewCheckSchema).length(7),
+  requiredCoverage: z
+    .array(
+      z.strictObject({
+        sceneId: idSchema,
+        range: timeRangeSchema,
+        modalities: z.array(reviewModalitySchema).min(1).max(4),
+      }),
+    )
+    .min(1)
+    .max(2000),
+  evidenceArtifactIds: z.array(idSchema).min(1).max(20_000),
+  producerAssertionsAccepted: z.literal(false),
+  outputSchemaId: z.literal('urn:tutorialx:schema:1:ReviewResult'),
+});
+
 export const reviewResultSchema = z
   .strictObject({
     ...recordShape,
@@ -183,5 +219,7 @@ export type TechnicalQualityThresholds = z.infer<typeof technicalQualityThreshol
 export type QualityFinding = z.infer<typeof qualityFindingSchema>;
 export type ReviewEvidence = z.infer<typeof reviewEvidenceSchema>;
 export type ReviewPack = z.infer<typeof reviewPackSchema>;
+export type EditorialReviewCheck = z.infer<typeof editorialReviewCheckSchema>;
+export type ReviewerTaskPack = z.infer<typeof reviewerTaskPackSchema>;
 export type ReviewResult = z.infer<typeof reviewResultSchema>;
 export type ReviewModality = z.infer<typeof reviewModalitySchema>;

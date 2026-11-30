@@ -75,6 +75,7 @@ import {
 import {
   qualityFindingSchema,
   qualityProfileSchema,
+  reviewerTaskPackSchema,
   reviewPackSchema,
   reviewResultSchema,
 } from './quality.js';
@@ -173,6 +174,7 @@ export const PUBLIC_SCHEMAS = {
   QualityFinding: qualityFindingSchema,
   QualityProfile: qualityProfileSchema,
   ReviewPack: reviewPackSchema,
+  ReviewerTaskPack: reviewerTaskPackSchema,
   ReaderResult: readerResultSchema,
   ReaderFormatCapability: readerFormatCapabilitySchema,
   SourceMediaMetadata: sourceMediaMetadataSchema,
