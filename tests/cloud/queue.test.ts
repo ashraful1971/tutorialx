@@ -203,8 +203,13 @@ describe.skipIf(!enabled)(
         expect(await processNextDelivery(t.deps(queue))).toMatchObject({ kind: 'executed' });
         expect(t.executions()).toBe(1);
         // Replaying the whole relay (crash between enqueue and mark) cannot run it again.
-        await queue.enqueue(request(), context());
-        expect(await processNextDelivery(t.deps(queue))).toMatchObject({ kind: 'skipped' });
+        await queue.enqueue(request(), context()); // same id: absorbed by the retained queue record
+        expect(await processNextDelivery(t.deps(queue))).toMatchObject({ kind: 'idle' });
+        await queue.enqueue(request('dispatch_replay'), context()); // new id: metadata refuses it
+        expect(await processNextDelivery(t.deps(queue))).toMatchObject({
+          kind: 'skipped',
+          reason: 'stage-accepted',
+        });
         expect(t.executions()).toBe(1);
       } finally {
         await redis.start().catch(() => undefined);
