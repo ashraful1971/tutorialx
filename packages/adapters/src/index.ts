@@ -1,4 +1,5 @@
 export type { ContractVersion } from '@tutorialx/contracts';
+export * from './agents/generic-runner.js';
 export * from './alignment/whisperx.js';
 export * from './assets/supplied.js';
 export * from './capture/playwright.js';

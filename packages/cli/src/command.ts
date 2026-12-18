@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { type ActionResponse, actionExitCode, digestSchema } from '@tutorialx/contracts';
+import {
+  type ActionResponse,
+  actionExitCode,
+  digestSchema,
+  ERROR_EXIT_CODES,
+} from '@tutorialx/contracts';
 import { createActionService, MAX_REQUEST_BYTES } from './actions.js';
+import { createMcpServer } from './mcp.js';
 
 export interface CommandIO {
   stdout(text: string): void;
@@ -16,7 +22,8 @@ tutorialx schema NAME [--json]\n\
 tutorialx job create --input FILE --idempotency-key SHA256 [--json]\n\
 tutorialx job inspect|context|submission|list|submit [--input FILE] [--json]\n\
 tutorialx source create|inspect|list --input FILE [--json]\n\
-tutorialx action --input REQUEST.json [--json]\n\n\
+tutorialx action --input REQUEST.json [--json]\n\
+tutorialx mcp serve [--workspace DIRECTORY] [--role ROLE]   (optional stdio MCP server)\n\n\
 Use --input - for bounded JSON stdin, --workspace DIRECTORY to select a workspace,\n\
 --expected-revision NUMBER and --idempotency-key SHA256 for mutations.\n\
 All commands are noninteractive. JSON mode writes exactly one response to stdout.\n`;
@@ -69,6 +76,24 @@ export async function runCommand(
   cwd = process.cwd(),
 ): Promise<number> {
   const jsonMode = argv.includes('--json');
+  if (argv[0] === 'mcp') {
+    const roles = ['researcher', 'writer-director', 'reviewer', 'repair'] as const;
+    const roleIndex = argv.indexOf('--role');
+    const role = roleIndex >= 0 ? argv[roleIndex + 1] : undefined;
+    const workspaceIndex = argv.indexOf('--workspace');
+    if (argv[1] !== 'serve' || (roleIndex >= 0 && !roles.some((candidate) => candidate === role))) {
+      io.stderr(
+        'Usage: tutorialx mcp serve [--workspace DIRECTORY] [--role researcher|writer-director|reviewer|repair]\n',
+      );
+      return ERROR_EXIT_CODES.INVALID_INPUT;
+    }
+    const server = createMcpServer({
+      projectDirectory: resolve(cwd, workspaceIndex >= 0 ? (argv[workspaceIndex + 1] ?? '.') : '.'),
+      ...(role ? { role: role as (typeof roles)[number] } : {}),
+    });
+    await server.serve(io.stdin, io.stdout);
+    return 0;
+  }
   let response: ActionResponse;
   try {
     if (argv.includes('--help') || argv.includes('-h') || argv.length === 0) {

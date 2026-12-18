@@ -1,4 +1,5 @@
 export * from './actions.js';
+export * from './agent-runner.js';
 export * from './approval.js';
 export * from './artifact-staging.js';
 export * from './artifacts.js';

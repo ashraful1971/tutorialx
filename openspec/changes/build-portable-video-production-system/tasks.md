@@ -120,11 +120,11 @@ Milestones: M1 = groups 1-5; M2 = groups 6-11; M3 = groups 12-13; M4 = groups 14
 
 ## 14. M4: Headless runner and optional agent interface
 
-- [ ] 14.1 Implement the optional eve runner package through the AgentRunner port, with pinned-version documentation, durable task/session correlation, deadlines, cancellation, and validated results; verify restarting reasoning does not duplicate or assume ownership of engine production stages.
-- [ ] 14.2 Add hosted gateway, explicit direct-provider, and compatible local-model configuration profiles with capability probes and context limits; verify a local-only fixture sends nothing to hosted services and an incapable reviewer yields needs-attention.
-- [ ] 14.3 Implement fresh role context, schema-correction limits, evidence retrieval, and per-role tool scopes; verify a research/write/review sequence stays within configured limits and stale results cannot authorize production.
-- [ ] 14.4 Implement the optional MCP stdio server from shared action schemas with bounded tool discovery/results; verify CLI/MCP parity, authorization, error shapes, and event cursors through transport conformance tests.
-- [ ] 14.5 Document interactive versus headless installation and third-party runner integration; verify a topic-only supported explainer reaches a checked package with a configured headless runner and no open chat, while missing app access blocks a tutorial honestly.
+- [ ] 14.1 (partial: generic command/HTTP runners with durable correlation, deadlines, cancellation, restart-safety are implemented behind the AgentRunner port; no eve package is available, so no eve adapter or pinned-version docs yet) Implement the optional eve runner package through the AgentRunner port, with pinned-version documentation, durable task/session correlation, deadlines, cancellation, and validated results; verify restarting reasoning does not duplicate or assume ownership of engine production stages.
+- [x] 14.2 Add hosted gateway, explicit direct-provider, and compatible local-model configuration profiles with capability probes and context limits; verify a local-only fixture sends nothing to hosted services and an incapable reviewer yields needs-attention.
+- [x] 14.3 Implement fresh role context, schema-correction limits, evidence retrieval, and per-role tool scopes; verify a research/write/review sequence stays within configured limits and stale results cannot authorize production.
+- [x] 14.4 Implement the optional MCP stdio server from shared action schemas with bounded tool discovery/results; verify CLI/MCP parity, authorization, error shapes, and event cursors through transport conformance tests.
+- [ ] 14.5 (partial: docs/headless-agents.md and offline headless role-sequence/doctor tests done; checked-package delivery from a topic-only explainer awaits the worker/pipeline) Document interactive versus headless installation and third-party runner integration; verify a topic-only supported explainer reaches a checked package with a configured headless runner and no open chat, while missing app access blocks a tutorial honestly.
 
 ## 15. M4: Batch control and resource-aware scheduling
 

@@ -4,4 +4,5 @@ export * from './bundled-skill.js';
 export * from './command.js';
 export * from './defaults.js';
 export * from './doctor.js';
+export * from './mcp.js';
 export * from './skill.js';

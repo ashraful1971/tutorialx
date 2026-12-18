@@ -20,3 +20,5 @@ Every response includes request correlation and bounded legal next actions. The 
 The reviewed initial catalog is checked in under `schemas/v1/catalog.json`. `pnpm schema:check` fails any unreviewed catalog change, conservatively including additive changes. Regenerate with `pnpm schema:update` only after reviewing compatibility and the need for a new contract version or migration. Existing versioned examples are replayed by the contract suite. Before the first release the initial catalog can evolve with explicit review; published breaking changes must preserve the previous version and add a migration/version boundary.
 
 This exact-catalog gate detects schema drift; it does not claim to prove arbitrary semantic backward compatibility. Behavioral contract tests and review remain necessary. Generated schemas are derived from source and never hand-edited.
+
+The optional MCP stdio server (`tutorialx mcp serve`) exposes a role-limited subset of the same registry; see [headless agents](headless-agents.md).
