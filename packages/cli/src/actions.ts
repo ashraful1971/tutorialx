@@ -65,6 +65,7 @@ import { diagnoseRecipe } from './doctor.js';
 import { jobDirectory, workspaceDatabase } from './files.js';
 import { executeInspectionAction } from './inspection.js';
 import { createLifecycleHandler } from './lifecycle.js';
+import { localSpeechCapabilities, localSpeechDoctorProviders } from './providers.js';
 import { executeSkillCommand, SkillCommandFailure } from './skill.js';
 import { createSubmissionHandler } from './submissions.js';
 
@@ -488,10 +489,18 @@ export function createActionService(options: ActionServiceOptions) {
       await opened.persistence.repository.close();
       return ok(result, [next('job.create', 'Create a video brief.')]);
     }
-    if (request.action === 'doctor')
+    if (request.action === 'doctor') {
+      const input = doctorInputSchema.parse(request.params);
       return ok(
-        await diagnoseRecipe(doctorInputSchema.parse(request.params), { installedProviders: [] }),
+        await diagnoseRecipe(input, {
+          installedProviders: localSpeechDoctorProviders(input.settings.providers.voice, {
+            workspaceId: 'workspace_doctor',
+            settingsDigest: digest(input.settings as unknown as JsonObject),
+            ...(options.localSpeech ? { runtime: options.localSpeech } : {}),
+          }),
+        }),
       );
+    }
     if (request.action === 'capabilities') {
       const configuration = await layout.readConfiguration();
       return ok(
@@ -510,6 +519,7 @@ export function createActionService(options: ActionServiceOptions) {
             },
           ],
           providers: [
+            ...(await localSpeechCapabilities(options.localSpeech)),
             {
               id: 'sqlite',
               kind: 'persistence',

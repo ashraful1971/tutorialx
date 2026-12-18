@@ -32,6 +32,8 @@ export interface ActionServiceOptions {
   authority: ActionAuthority;
   now?: () => string;
   knownSecrets?: readonly string[];
+  /** Optional absolute paths of the locked Kokoro runtime; defaults to runtimes/speech/kokoro. */
+  localSpeech?: { kokoroPython: string; kokoroWorker: string };
 }
 export class ActionFailure extends Error {
   constructor(

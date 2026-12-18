@@ -180,6 +180,32 @@ it('reports missing credentials and rejects unsupported controls, cancellation, 
   ).rejects.toThrow('DEADLINE_EXCEEDED');
 });
 
+it('surfaces HTTP failures with their status and rejects malformed audio without writing files', async () => {
+  const request = {
+    sceneId: 'scene_google',
+    text: 'Hello world',
+    language: 'en-US',
+    voiceId: 'en-US-Neural2-A',
+    pace: 1,
+    tone: '',
+    pronunciations: {},
+  };
+  const { context } = await fixture();
+  const failing = (status: number, body: unknown) =>
+    createGoogleSpeechProvider(config, {
+      workspaceId: 'workspace_google',
+      settingsDigest: digest,
+      transport: { request: async () => ({ status, body, headers: {} }) },
+    });
+  await expect(
+    failing(403, { error: { message: 'permission denied' } }).synthesize(request, context),
+  ).rejects.toThrow('GOOGLE_SPEECH_HTTP_403');
+  await expect(
+    failing(200, { audioContent: 'not base64!' }).synthesize(request, context),
+  ).rejects.toThrow('GOOGLE_SPEECH_AUDIO_INVALID');
+  await expect(readFile(join(context.outputDirectory, 'operation_google.wav'))).rejects.toThrow();
+});
+
 const liveToken = process.env.GOOGLE_SPEECH_ACCESS_TOKEN;
 describe.skipIf(!liveToken)('live Google speech', () => {
   it('synthesizes a separately identified real-service smoke segment', async () => {

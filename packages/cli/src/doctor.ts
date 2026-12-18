@@ -46,6 +46,7 @@ export function createPathDependencyProbe(
     node: ['node'],
     python: platform === 'win32' ? ['python', 'python3'] : ['python3', 'python'],
     python3: ['python3'],
+    'espeak-ng': ['espeak-ng', 'espeak'],
     ffmpeg: ['ffmpeg'],
     ffprobe: ['ffprobe'],
   };

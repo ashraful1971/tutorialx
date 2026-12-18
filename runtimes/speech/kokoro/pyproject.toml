@@ -1,0 +1,14 @@
+[project]
+name = "tutorialx-kokoro-runtime"
+version = "0.1.0"
+requires-python = ">=3.10,<3.13"
+dependencies = [
+  "kokoro==0.9.4",
+  "soundfile>=0.12,<1",
+  # misaki's English G2P otherwise runs `spacy download` on first use. Pin the wheel so no
+  # runtime download is ever needed (frozen with a hash in uv.lock).
+  "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+
+[tool.uv]
+package = false

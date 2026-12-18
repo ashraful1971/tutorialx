@@ -1,0 +1,13 @@
+{
+  "language": "en-US",
+  "voice": "en-us",
+  "pace": 1,
+  "pronunciations": { "TutorialX": "Tutorial X" },
+  "scenes": [
+    {
+      "id": "intro",
+      "text": "Welcome to TutorialX. This narration was generated entirely on this computer."
+    },
+    { "id": "outro", "text": "No account, credential, or model download was needed." }
+  ]
+}

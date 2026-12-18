@@ -15,3 +15,7 @@ GOOGLE_SPEECH_ACCESS_TOKEN='<short-lived token>' pnpm vitest run tests/conforman
 ```
 
 Use a project where Text-to-Speech is enabled and the token principal has only the required permission. Do not save the token in `.env`, shell history, fixtures, logs, or commits. A task is not considered live-verified until that test returns real audio plus a non-null provider request receipt.
+
+Fixture coverage includes voice discovery, delivery controls, pronunciation aliases, word marks,
+receipts, usage, redacted HTTP errors, cancellation, and deadlines. The live smoke remains
+intentionally unrun until a real token is supplied.

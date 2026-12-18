@@ -263,3 +263,35 @@ describe('recipe/provider doctor', () => {
     }
   });
 });
+
+describe('local speech composition', () => {
+  it('registers espeak-ng explicitly and reports a missing runtime or invalid config without throwing', async () => {
+    const { localSpeechDoctorProviders, localSpeechRegistration, espeakSelection } = await import(
+      '../../packages/cli/src/providers.js'
+    );
+    const { wireProviders } = await import('@tutorialx/core');
+    const selection = espeakSelection({ language: 'en-US' });
+    const options = { workspaceId: 'workspace_test', settingsDigest: 'a'.repeat(64) };
+    const registration = localSpeechRegistration(selection, options);
+    expect(registration).not.toBeNull();
+    const wiring = wireProviders([registration!]);
+    expect(wiring.instantiate('voice', selection).descriptor.id).toBe('espeak-ng');
+    expect(localSpeechRegistration({ ...selection, id: 'unknown_voice' }, options)).toBeNull();
+
+    const settings = sampleSettings();
+    settings.recipe = 'asset-video';
+    settings.captions = { ...settings.captions, mode: 'none', formats: [] };
+    settings.providers.voice = { ...selection, config: { bogus: true } };
+    const [bad] = localSpeechDoctorProviders(settings.providers.voice, options);
+    expect(bad!.validateConfiguration(settings.providers.voice.config).ready).toBe(false);
+    const [good] = localSpeechDoctorProviders(selection, {
+      ...options,
+      espeakCommand: '/nonexistent/espeak-ng',
+    });
+    expect(good!.validateConfiguration(selection.config).ready).toBe(true);
+    expect(await good!.readiness()).toMatchObject({
+      ready: false,
+      diagnostics: [{ code: 'ESPEAK_RUNTIME_UNAVAILABLE' }],
+    });
+  });
+});

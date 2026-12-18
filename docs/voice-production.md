@@ -15,6 +15,11 @@ voice catalog response do not establish live compatibility. The separately tagge
 [Google speech](google-speech.md) remains required before describing that integration as live
 verified.
 
+## Generate narration locally
+
+For a fully offline voice without a hosted account, use the optional Kokoro provider or the
+dependency-light espeak-ng fallback described in [local speech](local-speech.md).
+
 ## Use supplied narration without a paid account
 
 Use `createSuppliedNarrationProvider` for an explicitly selected WAV recording. Bind each scene to
