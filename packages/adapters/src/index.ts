@@ -7,6 +7,7 @@ export * from './quality/ffmpeg.js';
 export * from './quality/review-media.js';
 export * from './render/audio-mixer.js';
 export * from './render/hyperframes.js';
+export * from './render/remotion.js';
 export * from './render/variant-exports.js';
 export * from './research/local-reader.js';
 export * from './skills/local-installation.js';
