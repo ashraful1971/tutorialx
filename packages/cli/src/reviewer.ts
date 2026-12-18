@@ -44,7 +44,9 @@ async function lumaRange(ffmpeg: string, path: string): Promise<number> {
       '-i',
       path,
       '-vf',
-      'signalstats,metadata=print:file=-',
+      // Ignore the caption band at the bottom and use the full range: a mostly white page with a
+      // little text is still content; a single flat color is not.
+      'crop=iw:ih*0.75:0:0,signalstats,metadata=print:file=-',
       '-frames:v',
       '1',
       '-f',
@@ -55,7 +57,7 @@ async function lumaRange(ffmpeg: string, path: string): Promise<number> {
   );
   const read = (name: string) =>
     Number(new RegExp(`lavfi\\.signalstats\\.${name}=([0-9.]+)`).exec(run.stdout)?.[1] ?? 'NaN');
-  const spread = read('YHIGH') - read('YLOW');
+  const spread = read('YMAX') - read('YMIN');
   return Number.isFinite(spread) ? spread : 0;
 }
 

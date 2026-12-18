@@ -70,7 +70,7 @@ function element(
         ? node.masks
             .map(
               (mask, index) =>
-                `<i id="${escapeHtml(node.id)}_mask_${index}" class="clip mask" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="left:${mask.x * 100}%;top:${mask.y * 100}%;width:${mask.width * 100}%;height:${mask.height * 100}%;inset:auto;z-index:${node.layer + 1001}"></i>`,
+                `<i id="${escapeHtml(node.id)}_mask_${index}" class="clip mask" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="left:${mask.x * 100}%;top:${mask.y * 100}%;width:${mask.width * 100}%;height:${mask.height * 100}%;right:auto;bottom:auto;z-index:${node.layer + 1001}"></i>`,
             )
             .join('')
         : '';
@@ -89,7 +89,7 @@ function element(
   if (node.kind === 'callout')
     return `<section class="clip callout" ${attributes} style="${layer(node)}animation:tx-fade-in 0.25s ease-out both"><span style="left:${node.region.x * 100}%;top:${node.region.y * 100}%">${escapeHtml(node.text)}</span></section>`;
   if (node.kind === 'focus')
-    return `<i class="clip focus" ${attributes} style="${layer(node)}left:${pct(node.region.x)};top:${pct(node.region.y)};width:${pct(node.region.width)};height:${pct(node.region.height)};inset:auto;animation:tx-fade-in 0.2s ease-out both"></i>`;
+    return `<i class="clip focus" ${attributes} style="${layer(node)}left:${pct(node.region.x)};top:${pct(node.region.y)};width:${pct(node.region.width)};height:${pct(node.region.height)};right:auto;bottom:auto;animation:tx-fade-in 0.2s ease-out both"></i>`;
   if (node.kind === 'cursor') {
     const name = `cursor_${keyframes.length}`;
     const travel = Math.min(0.45, Math.max(0.05, clipSeconds * 0.6));
@@ -97,9 +97,9 @@ function element(
     keyframes.push(
       `@keyframes ${name}{from{left:${pct(start.x)};top:${pct(start.y)}}to{left:${pct(node.to.x)};top:${pct(node.to.y)}}}`,
     );
-    const pointer = `<i class="clip cursor" ${attributes} style="${layer(node)}left:${pct(node.to.x)};top:${pct(node.to.y)};inset:auto;animation:${name} ${travel.toFixed(3)}s ease-in-out both"></i>`;
+    const pointer = `<i class="clip cursor" ${attributes} style="${layer(node)}left:${pct(node.to.x)};top:${pct(node.to.y)};right:auto;bottom:auto;animation:${name} ${travel.toFixed(3)}s ease-in-out both"></i>`;
     if (!node.click) return pointer;
-    const ripple = `<i id="${escapeHtml(node.id)}_click" class="clip ripple" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="z-index:${node.layer + 1002};left:${pct(node.to.x)};top:${pct(node.to.y)};inset:auto;animation:tx-ripple 0.6s ease-out ${Math.min(travel, 0.45).toFixed(3)}s both"></i>`;
+    const ripple = `<i id="${escapeHtml(node.id)}_click" class="clip ripple" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="z-index:${node.layer + 1002};left:${pct(node.to.x)};top:${pct(node.to.y)};right:auto;bottom:auto;animation:tx-ripple 0.6s ease-out ${Math.min(travel, 0.45).toFixed(3)}s both"></i>`;
     return `${pointer}${ripple}`;
   }
   if (node.kind === 'transition' && node.style !== 'cut' && node.durationUs > 0) {

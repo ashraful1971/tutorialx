@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import type { JsonObject } from '@tutorialx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runLocalReviewer } from '../../packages/cli/src/index.js';
 import { cleanupHarness, createHarness, harnessScene, useFakeRenderer } from './harness.js';
@@ -22,7 +23,13 @@ async function demo() {
   roots.push(root);
   const child = spawn(
     process.execPath,
-    ['tests/fixtures/demo-app/server.mjs', '--state', join(root, 'state.json'), '--fixture-token', 'worker-test'],
+    [
+      'tests/fixtures/demo-app/server.mjs',
+      '--state',
+      join(root, 'state.json'),
+      '--fixture-token',
+      'worker-test',
+    ],
     { cwd: resolve('.'), stdio: ['ignore', 'pipe', 'pipe'] },
   );
   children.push(child);
@@ -30,10 +37,18 @@ async function demo() {
     createInterface({ input: child.stdout }).once('line', done);
     child.once('exit', () => reject(new Error('fixture exited')));
   });
-  return { origin: (JSON.parse(line) as { origin: string }).origin, state: join(root, 'state.json') };
+  return {
+    origin: (JSON.parse(line) as { origin: string }).origin,
+    state: join(root, 'state.json'),
+  };
 }
 
-const step = (id: string, extra: Record<string, unknown>, expected: unknown[], dwellUs = 200_000) => ({
+const step = (
+  id: string,
+  extra: Record<string, unknown>,
+  expected: JsonObject[],
+  dwellUs = 200_000,
+) => ({
   id,
   description: `Step ${id}`,
   evidenceIds: ['evidence_one'],
@@ -58,7 +73,12 @@ describe.skipIf(!hasMedia || !chromium)('worker browser capture', () => {
         },
       },
       scenes: ({ evidenceId }) => [
-        harnessScene('scene_intro', { kind: 'text', headline: 'Settings', body: 'Demo' }, evidenceId, ''),
+        harnessScene(
+          'scene_intro',
+          { kind: 'text', headline: 'Settings', body: 'Demo' },
+          evidenceId,
+          '',
+        ),
         {
           ...harnessScene(
             'scene_demo',
@@ -74,13 +94,26 @@ describe.skipIf(!hasMedia || !chromium)('worker browser capture', () => {
                 ]),
                 step(
                   'title',
-                  { action: 'fill', locator: { by: 'label', value: 'Site title' }, value: 'Worker demo' },
+                  {
+                    action: 'fill',
+                    locator: { by: 'label', value: 'Site title' },
+                    value: 'Worker demo',
+                  },
                   [{ kind: 'visible', locator: { by: 'test-id', value: 'site-title' } }],
                 ),
                 step(
                   'save',
-                  { action: 'click', locator: { by: 'role', role: 'button', name: 'Save changes' } },
-                  [{ kind: 'text', locator: { by: 'css', value: '[role="status"]' }, text: 'Settings saved.' }],
+                  {
+                    action: 'click',
+                    locator: { by: 'role', role: 'button', name: 'Save changes' },
+                  },
+                  [
+                    {
+                      kind: 'text',
+                      locator: { by: 'css', value: '[role="status"]' },
+                      text: 'Settings saved.',
+                    },
+                  ],
                 ),
               ],
             },
@@ -94,18 +127,28 @@ describe.skipIf(!hasMedia || !chromium)('worker browser capture', () => {
     await harness.request('job.run', 'run');
     const ran = await harness.worker();
     expect(ran.handled[0]!.outcome, JSON.stringify(await harness.attempts())).toBe('waiting');
-    expect(JSON.parse(await readFile(fixture.state, 'utf8'))).toMatchObject({ siteTitle: 'Worker demo' });
+    expect(JSON.parse(await readFile(fixture.state, 'utf8'))).toMatchObject({
+      siteTitle: 'Worker demo',
+    });
     const root = spawnSync('bash', ['-c', `ls -d ${harness.directory}/*/jobs/${harness.jobId}-*`], {
       encoding: 'utf8',
     }).stdout.trim();
-    const graphFile = spawnSync('bash', ['-c', `ls ${root}/work/render/*/index.html`], { encoding: 'utf8' }).stdout.trim();
+    const graphFile = spawnSync('bash', ['-c', `ls ${root}/work/render/*/index.html`], {
+      encoding: 'utf8',
+    }).stdout.trim();
     const html = await readFile(graphFile, 'utf8');
     expect(html).toContain('class="clip media"');
-    for (const marker of ['class="clip cursor"', 'class="clip ripple"', 'class="clip focus"', 'class="clip callout"', 'class="clip transition fade"'])
+    for (const marker of [
+      'class="clip cursor"',
+      'class="clip ripple"',
+      'class="clip focus"',
+      'class="clip callout"',
+      'class="clip transition fade"',
+    ])
       expect(html).toContain(marker);
-    expect(await runLocalReviewer({ projectDirectory: harness.directory, jobId: harness.jobId })).toMatchObject([
-      { outcome: 'pass' },
-    ]);
+    expect(
+      await runLocalReviewer({ projectDirectory: harness.directory, jobId: harness.jobId }),
+    ).toMatchObject([{ outcome: 'pass' }]);
     await harness.request('job.export', 'export');
     expect((await harness.worker()).handled[0]!.outcome).toBe('finished');
   }, 240_000);

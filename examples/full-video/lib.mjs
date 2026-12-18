@@ -362,3 +362,9 @@ export async function attempts() {
     db.close();
   }
 }
+
+/** Independent review step: the built-in mechanical reviewer submits through job.submit. */
+export async function review(jobId) {
+  const { runLocalReviewer } = await import(join(root, 'packages', 'cli', 'dist', 'index.js'));
+  return runLocalReviewer({ projectDirectory: workspace, jobId });
+}

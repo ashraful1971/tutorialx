@@ -15,8 +15,25 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
+interface VideoReport {
+  streams: string[];
+  durationSeconds: number;
+  files: string[];
+  video: string;
+}
+const filesOf = (report: VideoReport) => report.files.sort();
+const PACKAGE_FILES = [
+  'attribution.txt',
+  'manifest.json',
+  'quality.json',
+  'subtitles.srt',
+  'subtitles.vtt',
+  'thumbnail.jpg',
+  'video.mp4',
+];
+
 it.skipIf(!enabled)(
-  'drives the public CLI from materials to a checked MP4 with narration, captions and thumbnail',
+  'video create turns materials and a topic into a checked MP4 with synthesized narration',
   async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'tutorialx-m2-'));
     roots.push(workspace);
@@ -25,19 +42,67 @@ it.skipIf(!enabled)(
       timeout: 600_000,
     });
     expect(result.status, result.stderr.slice(-3000)).toBe(0);
-    const report = JSON.parse(result.stdout) as {
-      streams: string[];
-      durationSeconds: number;
-      files: string[];
-    };
+    const report = JSON.parse(result.stdout) as VideoReport;
+    expect(report.streams).toEqual(['video:h264', 'audio:aac']);
+    expect(report.durationSeconds).toBeGreaterThan(10);
+    expect(filesOf(report)).toEqual(PACKAGE_FILES);
+  },
+  660_000,
+);
+
+it.skipIf(!enabled)(
+  'keeps the supplied-narration path working with real audio and an independent review',
+  async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'tutorialx-supplied-'));
+    roots.push(workspace);
+    const result = spawnSync(
+      'node',
+      [resolve('examples/full-video/supplied-audio.mjs'), workspace],
+      {
+        encoding: 'utf8',
+        timeout: 600_000,
+      },
+    );
+    expect(result.status, result.stderr.slice(-3000)).toBe(0);
+    const report = JSON.parse(result.stdout) as VideoReport;
     expect(report.streams).toEqual(['video:h264', 'audio:aac']);
     expect(report.durationSeconds).toBeGreaterThan(20);
-    expect(report.files.map((file) => file.split('.').pop()).sort()).toEqual([
-      'jpg',
-      'mp4',
-      'srt',
-      'vtt',
-    ]);
+    expect(filesOf(report)).toEqual(PACKAGE_FILES);
+  },
+  660_000,
+);
+
+it.skipIf(!enabled || !process.env.TUTORIALX_CHROMIUM)(
+  'records a scripted browser flow into the video with cursor, focus and transitions',
+  async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'tutorialx-capture-'));
+    roots.push(workspace);
+    const result = spawnSync('node', [resolve('examples/full-video/capture-demo.mjs'), workspace], {
+      encoding: 'utf8',
+      timeout: 600_000,
+    });
+    expect(result.status, result.stderr.slice(-3000)).toBe(0);
+    const report = JSON.parse(result.stdout) as VideoReport;
+    expect(report.streams).toEqual(['video:h264', 'audio:aac']);
+    expect(filesOf(report)).toEqual(PACKAGE_FILES);
+  },
+  660_000,
+);
+
+it.skipIf(!enabled || !process.env.TUTORIALX_CHROMIUM)(
+  'records the WordPress plugin fixture into a narrated, checked video',
+  async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'tutorialx-wordpress-'));
+    roots.push(workspace);
+    const result = spawnSync(
+      'node',
+      [resolve('examples/full-video/wordpress-demo.mjs'), workspace],
+      { encoding: 'utf8', timeout: 600_000 },
+    );
+    expect(result.status, result.stderr.slice(-3000)).toBe(0);
+    const report = JSON.parse(result.stdout) as VideoReport;
+    expect(report.streams).toEqual(['video:h264', 'audio:aac']);
+    expect(filesOf(report)).toEqual(PACKAGE_FILES);
   },
   660_000,
 );

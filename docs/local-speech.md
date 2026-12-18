@@ -85,3 +85,12 @@ smoke skips cleanly when the executable is absent.
   worker boundary. Run the example with your model directory to verify your installation.
 - Both adapters write only the measured WAV and manifest into the authorized attempt directory.
 - Voice quality and pronunciation of product names should be auditioned before a long run.
+
+## In the worker
+
+The worker's `speech` stage uses the job's selected voice provider (`--voice espeak-ng|kokoro|google` in
+`tutorialx video create`), synthesizes one segment per scene, and writes
+`work/speech/<attempt>/speech-receipts.json` with provider, request digest, characters, duration, native
+or estimated word timing, and actual/estimated cost. Word timing comes from the provider when native,
+else from an installed WhisperX bridge, else it is proportional to the measured audio and recorded as
+`measured-proportional`.

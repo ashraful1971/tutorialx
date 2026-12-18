@@ -8,4 +8,5 @@ export * from './mcp.js';
 export * from './providers.js';
 export * from './reviewer.js';
 export * from './skill.js';
+export * from './video.js';
 export * from './worker/index.js';

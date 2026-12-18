@@ -1,69 +1,56 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
-// End-to-end TutorialX demo: asset-only explainer with supplied narration -> checked MP4.
+// Friendly end-to-end demo: materials + topic -> narrated, captioned, checked MP4.
 //
 //   pnpm build
 //   node examples/full-video/run.mjs [WORKSPACE_DIR]
 //
-// Needs: ffmpeg, ffprobe, espeak-ng (to synthesize the demo narration locally), a Chromium or
-// Chrome install that HyperFrames can find, and network access for `npx hyperframes@0.9.70`.
-// Everything runs through the public CLI: init, job create, source create, job submit, plan.approve,
-// job.run, `worker run --once`, job.export, `worker run --once`. No hosted speech or API keys.
+// Needs: ffmpeg, ffprobe, espeak-ng (local voice), a Chromium/Chrome HyperFrames can find, and network
+// access for `npx hyperframes@0.9.70`. No hosted services, no API keys. The narration is
+// SYNTHESIZED by the worker; nothing is hand-written except the three sentences below.
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  act,
-  createDemoJob,
-  jobDirectory,
-  log,
-  probe,
-  status,
-  useWorkspace,
-  worker,
-} from './lib.mjs';
+import { createVideoCli, makeMaterials, workspaceFrom } from './assets.mjs';
+import { probe } from './lib.mjs';
 
-useWorkspace(process.argv[2]);
-const { jobId, revision: afterApproval } = createDemoJob();
-let revision = afterApproval;
-
-// 4. Produce: the worker executes the approved job; export publishes the checked package.
-log('job.run -> worker (capture, render, mix, caption, quality checks)');
-revision = act('job.run', { jobId }, revision, 'run').data.revision;
-worker();
-let inspected = status(jobId);
-console.error(
-  `status after run: ${inspected.lifecycle}/${inspected.waitReason} delivery=${inspected.delivery}`,
+const workspace = workspaceFrom(process.argv[2]);
+const materials = join(workspace, 'input-materials');
+makeMaterials(materials, [
+  {
+    name: 'dashboard_overview',
+    text: 'This is the dashboard. It shows the status of every project at a glance.',
+  },
+  {
+    name: 'settings_panel',
+    text: 'Open the settings panel to change the title and the accent color.',
+  },
+  {
+    name: 'publish_step',
+    text: 'When everything looks right, publish and share the result with your team.',
+  },
+]);
+const result = createVideoCli([
+  '--topic',
+  'A quick tour of the project dashboard',
+  '--materials',
+  materials,
+  '--voice',
+  'espeak-ng',
+  '--workspace',
+  workspace,
+]);
+if (result.status !== 'finished')
+  throw new Error(`Not finished: ${result.status} ${result.message}`);
+const [delivered] = result.packages;
+const media = probe(delivered.video);
+console.log(
+  JSON.stringify(
+    {
+      video: delivered.video,
+      durationSeconds: Number(media.format.duration),
+      streams: media.streams.map((stream) => `${stream.codec_type}:${stream.codec_name}`),
+      files: readdirSync(delivered.directory),
+    },
+    null,
+    2,
+  ),
 );
-log('job.export -> worker (delivery package)');
-revision = inspected.revision;
-act('job.export', { jobId }, revision, 'export');
-worker();
-inspected = status(jobId);
-console.error(`final status: ${inspected.lifecycle} delivery=${inspected.delivery}`);
-if (inspected.lifecycle !== 'finished') {
-  console.error(
-    JSON.stringify(act('events', { jobId, afterCursor: 0 }).data, null, 2).slice(-4000),
-  );
-  process.exit(1);
-}
-
-// 5. Independent verification of the delivered file.
-const directory = jobDirectory(jobId);
-const delivery = JSON.parse(readFileSync(join(directory, 'output', 'current.json'), 'utf8'));
-for (const [variantId, value] of Object.entries(delivery.variants)) {
-  const video = value.files.find((file) => file.role === 'video');
-  const path = join(directory, 'output', video.path);
-  const media = probe(path);
-  console.log(
-    JSON.stringify(
-      {
-        variantId,
-        video: path,
-        durationSeconds: Number(media.format.duration),
-        streams: media.streams.map((stream) => `${stream.codec_type}:${stream.codec_name}`),
-        files: value.files.map((file) => file.path),
-      },
-      null,
-      2,
-    ),
-  );
-}

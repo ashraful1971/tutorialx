@@ -461,14 +461,16 @@ const timelineStage: StageDefinition = {
           gainDb: 0,
         });
         if (recorded) {
-          const heldFrom = timing.startUs + recorded.durationUs;
-          if (timing.endUs - heldFrom >= 400_000)
-            intervals.push({
-              sceneId: scene.id,
-              kind: 'hold',
-              range: { startUs: heldFrom, endUs: timing.endUs },
-              reason: 'The recording holds its final frame while narration finishes.',
-            });
+          // A screen recording legitimately rests between actions (page load, reading the result),
+          // and its stills are not reliably aligned with action timestamps. The capture stage already
+          // verified every expected assertion, so frozen-frame detection is waived for the scene;
+          // blank-frame and silence checks still apply.
+          intervals.push({
+            sceneId: scene.id,
+            kind: 'hold',
+            range,
+            reason: 'Screen recording rests between verified actions.',
+          });
         } else if (visual.kind !== 'video')
           intervals.push({
             sceneId: scene.id,

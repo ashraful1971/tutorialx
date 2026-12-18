@@ -34,3 +34,13 @@ Representative frames are samples, not proof that every frame is readable. Clips
 checkpoints, transcript/audio references, and the technical report remain separate evidence. The
 fresh editorial decision and its actually inspected coverage are recorded in `ReviewResult`, not
 inferred from pack construction.
+
+## In the worker
+
+After finalization the worker's `review` stage extracts a frame, clip, audio, and transcript per scene
+from the final video, builds the pack, and writes `work/review/current/<variant>/{pack,brief}.json`. The
+`deliver` stage accepts only a fresh review from an actor other than `tutorialx_worker`, verifies the
+delivery contract, creates the immutable `output/<variant>/package_<id>/`, and commits
+`output/current.json`. Failing reviews go through `planRepair`: bounded reruns (`policy.maxRepairs`), then
+`needs-attention`. See [full video](full-video.md#review-and-delivery) for the built-in mechanical
+reviewer and its limits.
