@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  browserUrlSchema,
   digestSchema,
   hasUniqueIds,
   idSchema,
@@ -73,7 +74,7 @@ const captureStepShape = {
 };
 
 export const captureStepSchema = z.discriminatedUnion('action', [
-  z.strictObject({ ...captureStepShape, action: z.literal('navigate'), url: z.httpUrl() }),
+  z.strictObject({ ...captureStepShape, action: z.literal('navigate'), url: browserUrlSchema }),
   z.strictObject({ ...captureStepShape, action: z.literal('click'), locator: locatorSchema }),
   z.strictObject({
     ...captureStepShape,
@@ -105,7 +106,7 @@ export const visualSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal('browser'),
-    target: z.httpUrl(),
+    target: browserUrlSchema,
     setupRecipeId: idSchema.nullable(),
     steps: z
       .array(captureStepSchema)

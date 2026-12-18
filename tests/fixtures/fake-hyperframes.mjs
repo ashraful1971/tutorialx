@@ -41,7 +41,7 @@ const result = spawnSync(
       ? []
       : [
           '-vf',
-          `drawbox=x=${width / 8}:y=${height / 4}:w=${width / 2}:h=${height / 4}:color=0x176bff:t=fill`,
+          `drawbox=x=${width / 8}:y=${height / 4}:w=${width / 2}:h=${height / 4}:color=0x176bff:t=fill,hue=h=n*6`,
         ]),
     '-pix_fmt',
     'yuv420p',

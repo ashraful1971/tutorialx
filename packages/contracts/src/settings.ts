@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  browserUrlSchema,
   frameRateSchema,
   hasUniqueIds,
   idSchema,
@@ -90,8 +91,8 @@ export const executionPolicySchema = z.strictObject({
   maxAttempts: positiveIntegerSchema.max(20),
   maxRepairs: z.number().int().min(0).max(20),
   deadlineAt: timestampSchema.nullable(),
-  allowedOrigins: z.array(z.httpUrl()).max(100),
-  mutationTargets: z.array(z.httpUrl()).max(100),
+  allowedOrigins: z.array(browserUrlSchema).max(100),
+  mutationTargets: z.array(browserUrlSchema).max(100),
   requiredReviewModalities: z
     .array(z.enum(['text', 'image', 'audio', 'video']))
     .min(1)

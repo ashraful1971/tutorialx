@@ -69,7 +69,7 @@ export async function createHarness(options: HarnessOptions = {}) {
       idempotencyKey: id ? key(id) : null,
     });
     if (response.status === 'error')
-      throw new Error(`${action}: ${response.error.code} ${response.error.message}`);
+      throw new Error(`${action}: ${response.error.code} ${response.error.message} ${JSON.stringify(response.error)}`);
     return response;
   };
   const data = (response: Awaited<ReturnType<typeof act>>): JsonObject =>
