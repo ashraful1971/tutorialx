@@ -22,3 +22,4 @@ __pycache__/
 # Private TutorialX runtime state and video content
 /.tutorialx/
 /tutorialx-videos/
+.claude/worktrees/
