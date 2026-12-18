@@ -113,9 +113,9 @@ Milestones: M1 = groups 1-5; M2 = groups 6-11; M3 = groups 12-13; M4 = groups 14
 ## 13. M3: Provider replacement and portable workspaces
 
 - [ ] 13.1 Implement optional Kokoro synthesis in an isolated locked Python environment with model/dependency diagnostics; verify voice conformance and a real local-speech render without hosted speech credentials.
-- [ ] 13.2 Implement Remotion for the common primitive subset with an equivalent small template pack; verify the same approved script/assets/timeline render through both adapters and unsupported custom scenes fail before production.
-- [ ] 13.3 Implement export/import bundles with checksums, portable references, original plan history, secret/session exclusion, and approval-origin validation; verify cross-device/path remapping, missing assets, untrusted approvals, and cleared active leases.
-- [ ] 13.4 Implement previewable cleanup/retention and workspace migrations/backups; verify cleanup preserves active/retained dependencies and migration/removal never deletes source inputs or accepted deliveries.
+- [x] 13.2 Implement Remotion for the common primitive subset with an equivalent small template pack; verify the same approved script/assets/timeline render through both adapters and unsupported custom scenes fail before production.
+- [x] 13.3 Implement export/import bundles with checksums, portable references, original plan history, secret/session exclusion, and approval-origin validation; verify cross-device/path remapping, missing assets, untrusted approvals, and cleared active leases.
+- [x] 13.4 Implement previewable cleanup/retention and workspace migrations/backups; verify cleanup preserves active/retained dependencies and migration/removal never deletes source inputs or accepted deliveries.
 - [ ] 13.5 Document voice/renderer/storage extension recipes and bundle-based device transfer; verify a contributor adds a sample provider without editing core and the M3 gate demonstrates swaps, portability, and caption-style regeneration with zero new capture/TTS calls.
 
 ## 14. M4: Headless runner and optional agent interface

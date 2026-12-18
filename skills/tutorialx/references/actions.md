@@ -11,6 +11,8 @@ Generated from version 1 action schemas and public descriptors. Run `node script
 | `batch.list` | None | No | No | Transport scope |
 | `batch.run` | `batchId` | No | Yes | operator |
 | `batch.show` | `batchId` | No | No | Transport scope |
+| `bundle.export` | `jobId`, `destination` | No | No | operator |
+| `bundle.import` | `bundlePath` | No | No | operator |
 | `capabilities` | None | No | No | Transport scope |
 | `doctor` | `settings` | No | No | Transport scope |
 | `events` | `jobId` | No | No | Transport scope |
@@ -40,7 +42,10 @@ Generated from version 1 action schemas and public descriptors. Run `node script
 | `source.list` | `jobId` | No | No | Transport scope |
 | `worker.advertise` | `worker` | No | Yes | Transport scope |
 | `worker.list` | None | No | No | Transport scope |
+| `workspace.backup` | `destination` | No | No | operator |
+| `workspace.clean` | None | No | No | operator |
 | `workspace.init` | None | No | No | Transport scope |
+| `workspace.migrate` | None | No | No | operator |
 
 Call `tutorialx schema job.submit --json` for an action input or `tutorialx schema PlanRevision --json` for a public record. Send the complete envelope with `tutorialx action --input request.json --json`:
 

@@ -5,6 +5,7 @@ import { idSchema, positiveIntegerSchema, recordShape } from './common.js';
 import { doctorInputSchema } from './doctor.js';
 import { INSPECTION_ACTION_SCHEMAS } from './inspection.js';
 import { jobCreationSchema, planRevisionSchema } from './planning.js';
+import { PORTABILITY_ACTION_SCHEMAS } from './portability.js';
 import { qualityFindingSchema, reviewResultSchema } from './quality.js';
 import { SKILL_ACTION_SCHEMAS } from './skill-actions.js';
 import { evidenceRecordSchema, researchReportSchema, sourceRegistrationSchema } from './sources.js';
@@ -97,6 +98,7 @@ export const FOUNDATION_ACTION_SCHEMAS = {
   ...INSPECTION_ACTION_SCHEMAS,
   ...SKILL_ACTION_SCHEMAS,
   ...BATCH_ACTION_SCHEMAS,
+  ...PORTABILITY_ACTION_SCHEMAS,
   'workspace.init': workspaceInitInputSchema,
   'job.create': jobCreationSchema,
   'job.inspect': jobInspectInputSchema,

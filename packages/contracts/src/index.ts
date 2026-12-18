@@ -17,6 +17,7 @@ export * from './inspection.js';
 export * from './lineage.js';
 export * from './operations.js';
 export * from './planning.js';
+export * from './portability.js';
 export * from './projections.js';
 export * from './providers/agents.js';
 export * from './providers/conformance.js';

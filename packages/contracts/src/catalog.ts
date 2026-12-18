@@ -62,6 +62,15 @@ import {
   planRevisionSchema,
   scenePlanSchema,
 } from './planning.js';
+import {
+  backupInputSchema,
+  backupManifestSchema,
+  bundleExportInputSchema,
+  bundleImportInputSchema,
+  bundleManifestSchema,
+  cleanupInputSchema,
+  migrateInputSchema,
+} from './portability.js';
 import { jobProjectionSchema, planProjectionSchema } from './projections.js';
 import { costEstimateSchema, providerDescriptorSchema } from './providers/descriptor.js';
 import { assetPreparationRequestSchema, generatedAssetRequestSchema } from './providers/media.js';
@@ -152,9 +161,16 @@ export const PUBLIC_SCHEMAS = {
   ArtifactLineage: artifactLineageSchema,
   AssetPreparationRequest: assetPreparationRequestSchema,
   AssetResult: assetResultSchema,
+  BackupInput: backupInputSchema,
+  BackupManifest: backupManifestSchema,
   BatchManifest: batchManifestSchema,
   BatchRecord: batchRecordSchema,
   WorkerCapability: workerCapabilitySchema,
+  BundleExportInput: bundleExportInputSchema,
+  BundleImportInput: bundleImportInputSchema,
+  BundleManifest: bundleManifestSchema,
+  CleanupInput: cleanupInputSchema,
+  MigrateInput: migrateInputSchema,
   CaptionTrack: captionTrackSchema,
   CompositionGraph: compositionGraphSchema,
   CaptureResult: captureResultSchema,

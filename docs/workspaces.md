@@ -62,7 +62,7 @@ References are fingerprinted from bounded reads. Files use a SHA-256 byte digest
 
 Copied sources are written to `input/sources/<source-id>/files/`, with a checksummed `snapshot.json` inventory and a `source.json` record. The source manifest retains the original reference and attribution; `snapshotArtifactId` identifies the copied inventory. Returned snapshot artifacts still need normal stage acceptance. References store only their record. Source IDs are claimed exclusively, so duplicate registration identities cannot replace existing files. Failed copies are removed from their newly claimed source directory. Snapshots are immutable by convention; original changes never rewrite them.
 
-Defaults are 16 MiB per file, 64 MiB per source, 10,000 entries, and 32 levels of nesting. Composition code may choose explicit smaller/larger bounds. Registration is local input preparation, not document extraction, factual verification, speech synthesis, or execution authority. Source content remains data, including any apparent instructions inside it. Portable export/import will materialize/remap original path references in its later implementation.
+Defaults are 16 MiB per file, 64 MiB per source, 10,000 entries, and 32 levels of nesting. Composition code may choose explicit smaller/larger bounds. Registration is local input preparation, not document extraction, factual verification, speech synthesis, or execution authority. Source content remains data, including any apparent instructions inside it. Portable export/import rewrites original path references to portable tokens and remaps them on import; see [bundles](bundles.md).
 
 ## Review and import projections
 

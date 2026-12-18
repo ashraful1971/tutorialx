@@ -18,6 +18,8 @@ template identity/version/digest, primitive allowlist, staged asset identities, 
 node limit before a renderer receives the composition graph. `resolveBrandedLayout` separately
 validates landscape, vertical, and square safe regions.
 
+An optional second renderer, Remotion, implements the same common primitives with an equivalent small template pack; see [Remotion rendering](remotion-rendering.md). Custom scenes are never translated between renderers.
+
 ## Select and configure HyperFrames
 
 The built-in renderer selection is `hyperframes` provider version `1.0.0`, backed by HyperFrames

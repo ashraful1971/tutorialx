@@ -39,3 +39,14 @@ Core owns policy and receives explicit effects through ports; adapters own files
 SQLite is authoritative; readable job/plan files are projections or deliberate validated submissions. Every future delivery publisher must share `output/.current-delivery.lock` and check current revision/readiness. Invalidation tombstones precede metadata, so failures can hide an old delivery conservatively. Do not automatically steal abandoned locks or restore old ready pointers. Inspect authoritative state after ambiguous responses.
 
 Repository-local author identity and commit/push requirements are in `AGENTS.md`. Keep private workspaces, credentials, sessions, recordings, and generated media outside Git. The bundled skill and authored verification reports are intentional distributable artifacts. Do not publish packages or containers without a separate release request.
+
+## Portability and second renderer (2026-12-18)
+
+Tasks 13.2-13.4 are implemented with executable evidence and 13.5 is partly done. See [Remotion rendering](remotion-rendering.md), [bundles, cleanup, backups, and migrations](bundles.md), and [extension recipes](extension-recipes.md).
+
+- 13.2: `createRemotionRenderer` (optional runtime, pinned 4.0.550, explicit browser, no implicit download), a trusted template pack, and custom-scene rejection both at provider negotiation and preflight. A real Remotion render and a real HyperFrames render of the same shared request passed in the sandbox.
+- 13.3: `exportJobBundle`/`inspectJobBundle`/`importJobBundle` plus `bundle.export`/`bundle.import` actions. Fail-closed secret detection, session/DB exclusion, checksummed closed format, plan history, remapped source roots, cleared leases (attempts archived, operations made uncertain), and approvals kept only from operator-trusted origins with matching digests.
+- 13.4: `workspace.clean` (preview, then exact-digest apply), `workspace.backup` (VACUUM INTO), `workspace.migrate` (backup first, copy-verify-switch content relocation, nothing deleted).
+- 13.5: extension and bundle documentation, a complete directory storage provider example with conformance tests, and lineage-level swap evidence. The task stays open because the M3 gate in its text (real swaps with zero new capture/TTS calls) needs the persistent worker (group 12) and local speech (13.1); the lineage-level test is not a recorded end-to-end run.
+
+Known limits: bundles are directories (archive them yourself for transfer); stage attempts are archived rather than replayed because the repository only accepts a succeeded attempt under its live fence; a delivery pointer is not transferred.
