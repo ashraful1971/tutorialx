@@ -59,6 +59,7 @@ import {
   id,
   json,
   next,
+  type WorkerSupport,
 } from './action-support.js';
 import { builtInSettings } from './defaults.js';
 import { diagnoseRecipe } from './doctor.js';
@@ -296,6 +297,23 @@ export function createActionService(options: ActionServiceOptions) {
             true,
           ),
         ];
+      if (record.status.lifecycle === 'waiting' && record.status.delivery === 'needs-attention')
+        return [
+          next(
+            'job.export',
+            'Inspect the checked candidate, then publish it (the worker finalizes delivery).',
+            params,
+            true,
+          ),
+        ];
+      if (record.status.lifecycle === 'failed')
+        return [
+          next('events', 'Read the failure diagnostics before requesting a retry.', {
+            ...params,
+            afterCursor: 0,
+          }),
+          next('job.retry', 'Retry after fixing the cause.', params, true),
+        ];
       if (record.status.lifecycle === 'queued' || record.status.lifecycle === 'running')
         return [
           next('events', 'Inspect worker progress after the current cursor.', {
@@ -524,7 +542,12 @@ export function createActionService(options: ActionServiceOptions) {
               ],
             },
           ],
-          unavailableCapabilities: ['production', 'quality-gates', 'approval', 'media-rendering'],
+          availableCapabilities: ['local-worker', 'hyperframes-render', 'technical-quality-gate'],
+          unavailableCapabilities: [
+            'speech-synthesis',
+            'browser-capture-in-worker',
+            'fresh-reviewer-pack',
+          ],
           policy: configuration?.policyCeiling ?? null,
           limits: {
             maxRequestBytes: MAX_REQUEST_BYTES,
@@ -899,7 +922,13 @@ export function createActionService(options: ActionServiceOptions) {
 
   return {
     /** Trusted-worker access to the same persistence, settings, and approval evaluation. */
-    worker: { open, effective, authorization, events, job },
+    worker: {
+      open,
+      effective,
+      authorization,
+      events,
+      job,
+    } satisfies WorkerSupport as WorkerSupport,
     async execute(value: unknown): Promise<ActionResponse> {
       let requestId = id('request');
       try {

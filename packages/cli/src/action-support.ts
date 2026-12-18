@@ -72,3 +72,12 @@ export interface ActionDependencies {
     plan: PlanRevision,
   ): Promise<{ authorized: boolean; approvalId: string | null; reason: string }>;
 }
+
+/** Trusted-worker access to the persistence and policy helpers the action service already uses. */
+export interface WorkerSupport {
+  open(): Promise<{ workspace: WorkspaceConfig; persistence: SqlitePersistence }>;
+  effective: ActionDependencies['effective'];
+  authorization: ActionDependencies['authorization'];
+  events: ActionDependencies['events'];
+  job: ActionDependencies['job'];
+}

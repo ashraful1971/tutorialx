@@ -18,6 +18,10 @@ All three subagents reached the account usage limit during the next research/pla
 
 The user explicitly deferred real Google speech and WordPress integration testing: “i will test them later.” Keep those live-test criteria visibly pending; do not replace them with fixture-only claims or mark their tasks complete without the required evidence.
 
+## Local production worker (added after the checkpoint above)
+
+`tutorialx worker run --once|--watch` now executes approved jobs end to end: ingest, timeline/captions, HyperFrames render, loudness mux, caption export, technical quality gate, and delivery on `job.export`. `node examples/full-video/run.mjs` produces a real narrated, captioned MP4 through public actions; `docs/full-video.md` has the commands, conventions, and limits (no browser-capture or speech-synthesis wiring yet, no fresh-reviewer pack in the worker). The earlier statement that run/check/export are only durable requests is superseded for the local worker; they are still persisted first, then executed by it. Code: `packages/cli/src/worker/`, adapters `render/composition-html.ts`, `render/finalize.ts`, `system/media-probe.ts`. Recovery drills: `docs/local-recovery.md#worker-recovery`.
+
 ## Continue on another device
 
 ```sh

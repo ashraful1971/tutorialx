@@ -24,6 +24,8 @@ export function runProcess(
     const child = spawn(executable, [...args], {
       cwd: options.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
+      // Own process group: cancellation must reach npx's grandchildren (node, browsers).
+      detached: true,
       env: { ...process.env, NO_COLOR: '1', ...options.env },
     });
     let stdout = '';
@@ -36,9 +38,16 @@ export function runProcess(
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = append(stderr, chunk);
     });
+    const signalGroup = (name: NodeJS.Signals) => {
+      try {
+        if (child.pid) process.kill(-child.pid, name);
+      } catch {
+        child.kill(name);
+      }
+    };
     const abort = () => {
-      child.kill('SIGTERM');
-      setTimeout(() => child.kill('SIGKILL'), 3000).unref();
+      signalGroup('SIGTERM');
+      setTimeout(() => signalGroup('SIGKILL'), 3000).unref();
     };
     options.signal.addEventListener('abort', abort, { once: true });
     child.once('error', (error) => {

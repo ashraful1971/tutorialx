@@ -114,3 +114,38 @@ expired ownership, retains uncertain paid work, reconciles observed usage, and
 recovers through public APIs. It also rejects live/stale recovery and preserves
 paused state. These are metadata recovery fixtures, not a claim that interrupted
 video production or external providers have been exercised.
+
+## Worker recovery
+
+`tutorialx worker run --once|--watch` is the local dispatcher and persistent worker. It polls the durable
+outbox (`job.run/resume/retry/check/export` requests), takes an exclusive, renewable `drive_<jobId>`
+coordinator lease (default 15 s, heartbeat every third), and runs each stage as a fenced attempt: the
+attempt carries the lease's fencing token, and acceptance commits the attempt, artifacts, and job revision
+atomically only while that attempt is still the latest running attempt for its stage with an unexpired
+lease. Media work runs in child processes in their own process group, so heartbeats continue during
+rendering and cancellation reaches the whole tree.
+
+- **Worker killed or machine restarted.** The request stays in the outbox. On the next `worker run`
+  the reconciler finds `running` attempts whose job lease is free, records them as failed
+  `WORKER_INTERRUPTED` (transient, retryable), discards their partial output (a late process can no
+  longer accept: its attempt is no longer running), and the drive resumes. Completed stages whose
+  input digests are unchanged are **reused**, so a render that finished is not repeated. `--once`
+  waits up to two lease periods for a dead owner's lease to expire.
+- **Attempt budget.** A stage may fail `policy.maxAttempts` times per request (interruptions count);
+  then the job fails with `ATTEMPTS_EXHAUSTED`. Fix the cause and send `job.retry`.
+- **Permanent failures** (`QUALITY_GATE_FAILED`, `HYPERFRAMES_CHECK_FAILED`, missing assets, invalid
+  narration) fail the job immediately with the diagnostic on the attempt and in `events`; nothing is
+  delivered. Transient failures (renderer crash) retry within the same drive.
+- **Cancel/pause.** The heartbeat watches the job; `job.cancel` or `job.pause` aborts the running child
+  process group within seconds and records the attempt `cancelled`. Nothing downstream is dispatched.
+  Resume goes through `job.resume`, which rechecks approval; retained accepted stages are then reused.
+- **Uncertain outcomes.** A job with an `uncertain` operation receipt is not driven: the worker sets
+  `waiting/uncertain-outcome` and does nothing until the receipt is reconciled as described above. The
+  local media stages are deterministic and spend nothing, so they never create such receipts.
+- **Drills.** `TUTORIALX_WORKER_FAULT=render:running tutorialx worker run --once` kills the worker with
+  SIGKILL at that point (`<stage>:running|before-accept|after-accept`). `tests/worker/worker.test.ts`
+  automates this hermetically with a stand-in renderer; `node examples/full-video/drills.mjs recover`
+  and `cancel` run the same drills with real HyperFrames, and report the accepted attempt lineage
+  (for example `render` once, `finalize` as `WORKER_INTERRUPTED` then `succeeded`).
+- HyperFrames starts a detached browser warm-up process (about five minutes) that outlives a cancelled
+  render; it is harmless and exits on its own.
