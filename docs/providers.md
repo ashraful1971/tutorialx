@@ -2,7 +2,7 @@
 
 Providers implement one responsibility, not a universal generation method. Import their interfaces and schemas from `@tutorialx/contracts`.
 
-For a complete extension exercise, see the [recorded-voice provider](../examples/providers/README.md) and [contract evolution guide](contract-evolution.md).
+For voice/renderer/storage extension recipes see [extension recipes](extension-recipes.md). For a complete extension exercise, see the [recorded-voice provider](../examples/providers/README.md) and [contract evolution guide](contract-evolution.md).
 
 | Responsibility | Port |
 | --- | --- |

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -25,6 +25,9 @@ const browser = process.env.TUTORIALX_TEST_CHROMIUM_HEADLESS_SHELL;
 const ffmpeg = process.env.TUTORIALX_TEST_FFMPEG ?? 'ffmpeg';
 const ffprobe = process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe';
 const live = Boolean(runtime && browser);
+const hyperframesCli = process.env.TUTORIALX_TEST_HYPERFRAMES;
+const gsap = process.env.TUTORIALX_TEST_GSAP;
+const liveHyperframes = Boolean(hyperframesCli && gsap && process.env.PRODUCER_HEADLESS_SHELL_PATH);
 
 const roots: string[] = [];
 let assets: FixtureAssets;
@@ -180,7 +183,7 @@ describe('Remotion common-subset planning', () => {
     expect(make(process.execPath, '').validateConfiguration({ quality: 'bad' }).ready).toBe(false);
   });
 
-  it('passes the shared provider conformance inspection', () => {
+  it('passes the shared provider conformance inspection', async () => {
     const provider = createRemotionRenderer(
       { quality: 'draft', maxOutputBytes: 1 },
       {
@@ -196,12 +199,21 @@ describe('Remotion common-subset planning', () => {
       versionRange: `=${REMOTION_VERSION}`,
     });
     expect(provider.descriptor.capabilities.features).not.toContain('visual:custom');
-    expect(typeof inspectProviderConformance).toBe('function');
+    expect(
+      await inspectProviderConformance(provider, {
+        kind: 'renderer',
+        validConfiguration: { quality: 'draft', maxOutputBytes: 1 },
+        invalidConfiguration: { quality: 'bad' },
+        estimateOperation: 'render',
+        estimateInput: {},
+        context: context(work),
+      }),
+    ).toEqual([]);
   });
 });
 
 describe('same approved request through both renderers', () => {
-  it('renders through HyperFrames (recorded CLI) and a real Remotion runtime with equivalent results', async (context_) => {
+  it('renders through HyperFrames (real CLI when configured, else recorded) and a real Remotion runtime with equivalent results', async (context_) => {
     const root = await mkdtemp(join(tmpdir(), 'tutorialx-portable-'));
     roots.push(root);
     const request = await sharedRenderRequest(root, assets);
@@ -233,8 +245,17 @@ describe('same approved request through both renderers', () => {
       },
     };
     const templateDirectory = join(root, 'hf-template');
-    await import('node:fs/promises').then((fs) => fs.mkdir(templateDirectory));
+    await mkdir(templateDirectory);
     await writeFile(join(templateDirectory, 'index.html'), '<main/>');
+    if (liveHyperframes) {
+      // The repository fixture loads GSAP from a CDN; stage a local copy so the render is offline.
+      const fixture = await readFile('tests/fixtures/hyperframes/index.html', 'utf8');
+      await writeFile(
+        join(templateDirectory, 'index.html'),
+        fixture.replace(/https:\/\/cdn\.jsdelivr\.net\/[^"]+gsap\.min\.js/, 'gsap.min.js'),
+      );
+      await copyFile(gsap!, join(templateDirectory, 'gsap.min.js'));
+    }
     const hyperframes = createHyperframesRenderer(
       { fps: 30, quality: 'draft', maxOutputBytes: 10_000_000 },
       {
@@ -242,14 +263,17 @@ describe('same approved request through both renderers', () => {
         settingsDigest: digest,
         artifactRoot: root,
         templates: { explainer_branded: { directory: templateDirectory } },
-        runner: fakeHyperframes,
+        ...(liveHyperframes
+          ? { command: { executable: hyperframesCli! }, ffprobePath: ffprobe }
+          : { runner: fakeHyperframes }),
         now: () => timestamp,
       },
     );
     const first = renderResultSchema.parse(
       await hyperframes.render(request, context(root, 'operation_hf')),
     );
-    expect(first.video.media).toMatchObject({ durationUs: 2_000_000, width: 640, height: 360 });
+    // The maintained HyperFrames fixture template is static, so only the shared geometry/format is compared.
+    expect(first.video.media).toMatchObject({ width: 640, height: 360, videoCodec: 'h264' });
     if (!live) return context_.skip();
     const remotion = createRemotionRenderer(
       { quality: 'draft', maxOutputBytes: 50_000_000 },
@@ -278,8 +302,8 @@ describe('same approved request through both renderers', () => {
       videoCodec: 'h264',
       audioCodec: expect.any(String),
     });
-    const measured = second.video.media?.durationUs ?? 0;
-    expect(Math.abs(measured - (first.video.media?.durationUs ?? 0))).toBeLessThan(100_000);
+    expect(second.video.media?.durationUs).toBeGreaterThan(1_900_000);
+    expect(second.video.media?.durationUs).toBeLessThan(2_100_000);
     expect(second.video.provenance.provider).toEqual({ id: 'remotion', version: '1.0.0' });
     expect((await stat(join(root, 'output', 'operation_rm.mp4'))).size).toBeGreaterThan(1000);
     expect((await readdir(join(root, 'output'))).some((n) => n.endsWith('.partial.mp4'))).toBe(

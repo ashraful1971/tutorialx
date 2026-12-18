@@ -40,4 +40,13 @@ The descriptor does not advertise `visual:custom` or any `template:<id>` feature
 
 ## Evidence
 
-`tests/render/remotion.test.ts` renders one shared approved request (text, diagram, image, browser capture with focus and mask, voice audio, embedded captions) through HyperFrames (recorded CLI runner) and, when `TUTORIALX_TEST_REMOTION_RUNTIME` and `TUTORIALX_TEST_CHROMIUM_HEADLESS_SHELL` are set, through a real Remotion 4.0.550 + Chromium render. On 2026-12-18 in the Linux sandbox this produced a 640×360, 30 fps, 2.0 s H.264 MP4 with an AAC audio stream; extracted frames showed the title, diagram, image, masked and zoomed capture, and captions. Without those variables the live case is skipped cleanly. The HyperFrames side of the comparison used a recorded CLI runner because the repository's HyperFrames fixture needs a CDN script that this sandbox's network policy blocks; a live HyperFrames render remains covered by the earlier smoke record in [HyperFrames rendering](hyperframes-rendering.md).
+`tests/render/remotion.test.ts` renders one shared approved request (text, diagram, image, browser capture with focus and mask, voice audio, embedded captions) through both adapters when their optional runtimes are configured, and otherwise skips the live cases cleanly (HyperFrames then uses a recorded CLI runner):
+
+```sh
+TUTORIALX_TEST_REMOTION_RUNTIME=<dir with node_modules/.bin/remotion> \
+TUTORIALX_TEST_CHROMIUM_HEADLESS_SHELL=<chrome-headless-shell> \
+TUTORIALX_TEST_HYPERFRAMES=<hyperframes 0.9.70 binary> TUTORIALX_TEST_GSAP=<gsap.min.js> \
+PRODUCER_HEADLESS_SHELL_PATH=<chrome-headless-shell> pnpm exec vitest run tests/render/remotion.test.ts
+```
+
+On 2026-12-18 in the Linux sandbox both real renders passed: Remotion 4.0.550 produced a 640x360, 30 fps, 2.0 s H.264 MP4 with an audio stream from the shared request (extracted frames showed the title, diagram, image, masked and zoomed capture, and captions); HyperFrames 0.9.70 rendered the repository fixture through its adapter with the same dimensions, frame rate, and codec. Limitation: the maintained HyperFrames fixture template is static (the repository has no HyperFrames generator from the timeline), so only shared geometry/format are compared across adapters, not pixels. The fixture's GSAP CDN script is replaced with a local copy for offline runs.
