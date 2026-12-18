@@ -4,3 +4,5 @@ packages:
 saveExact: true
 strictPeerDependencies: true
 minimumReleaseAge: 1440
+allowBuilds:
+  msgpackr-extract: false

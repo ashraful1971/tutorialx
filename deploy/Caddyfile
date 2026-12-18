@@ -1,0 +1,3 @@
+tutorialx.example.com {
+	reverse_proxy tutorialx:8080
+}

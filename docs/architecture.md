@@ -8,6 +8,7 @@ The [design](../openspec/changes/build-portable-video-production-system/design.m
 contracts <-- core
      ^
      +------- adapters
+     +------- cloud (optional)
 
 CLI / worker / MCP composition roots wire the packages together.
 ```
@@ -19,6 +20,7 @@ Use package-root exports (`@tutorialx/contracts`, for example). Relative imports
 | `packages/contracts/src/` | Versioned portable records, validation schemas, provider ports, action shapes | File I/O, vendor SDKs, workflow execution |
 | `packages/core/src/` | Settings resolution, planning policy, transitions, dependency invalidation, timeline calculations, application services | Provider SDKs, environment variables, concrete databases/processes |
 | `packages/adapters/src/` | Filesystem/database/network/media implementations of the ports | Deciding workflow order, skipping approvals, transport presentation |
+| `packages/cloud/src/` | Optional self-hosted PostgreSQL, S3, BullMQ, container isolation, and remote service adapters ([guide](cloud-deployment.md)) | Anything the core install needs |
 | `packages/cli/src/` | Argument decoding, output presentation, command/worker/MCP entrypoints, explicit provider wiring | Reimplementing domain rules or vendor behavior |
 | `tests/architecture/` | Executable negative cases for dependency rules | Product-specific workflow logic |
 | `docs/` | Current developer/operator guidance and architectural decisions | Claims that unimplemented capabilities are available |
