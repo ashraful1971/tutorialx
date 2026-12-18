@@ -22,3 +22,4 @@ export * from './system/operation-runtime.js';
 export * from './workspace/local-layout.js';
 export * from './workspace/local-projections.js';
 export * from './workspace/local-sources.js';
+export * from './workspace/maintenance.js';

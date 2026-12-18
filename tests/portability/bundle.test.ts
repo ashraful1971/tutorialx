@@ -3,13 +3,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  BundleError,
   createLocalWorkspaceLayout,
   createSqlitePersistence,
   exportJobBundle,
   importJobBundle,
   inspectJobBundle,
-  type SqlitePersistence,
   sha256Of,
 } from '@tutorialx/adapters';
 import {
@@ -59,14 +57,6 @@ function artifact(id: string, path: string, bytes: Buffer): ArtifactManifest {
       templateDigest: null,
     },
   };
-}
-
-interface Device {
-  root: string;
-  project: string;
-  store: SqlitePersistence;
-  jobDirectory: string;
-  sources: string;
 }
 
 /** Source device: a real SQLite store, job directory, accepted artifact, approval, and in-flight operation. */
@@ -223,27 +213,41 @@ describe('job bundles', () => {
     const inspected = await inspectJobBundle(path);
     expect(inspected.manifest.checksum).toBe(manifest.checksum);
     expect(manifest.exclusions).toMatchObject({ credentials: true, browserSessions: true });
-    expect(manifest.skippedPayloads).toEqual([{ artifactId: 'art_session', reason: 'excluded-path' }]);
+    expect(manifest.skippedPayloads).toEqual([
+      { artifactId: 'art_session', reason: 'excluded-path' },
+    ]);
     expect(manifest.payloads.map((payload) => payload.artifactId)).toEqual(['art_video']);
     expect(manifest.planHistory).toEqual([
       { revision: 1, planId: 'plan_example', digest: sha256Of(device.plan) },
     ]);
     expect(manifest.sourceReferences).toEqual([
-      { sourceId: 'source_guide', kind: 'file', token: 'tutorialx-source-root:0/guide.md', portable: true },
-      { sourceId: 'source_elsewhere', kind: 'file', token: 'tutorialx-external:notes.md', portable: false },
+      {
+        sourceId: 'source_guide',
+        kind: 'file',
+        token: 'tutorialx-source-root:0/guide.md',
+        portable: true,
+      },
+      {
+        sourceId: 'source_elsewhere',
+        kind: 'file',
+        token: 'tutorialx-external:notes.md',
+        portable: false,
+      },
     ]);
     const everything = (
       await Promise.all(
-        (await readdir(path, { recursive: true })).map((entry) =>
-          readFile(join(path, entry)).catch(() => Buffer.alloc(0)),
-        ),
+        (
+          await readdir(path, { recursive: true })
+        ).map((entry) => readFile(join(path, entry)).catch(() => Buffer.alloc(0))),
       )
     ).join('\n');
     expect(everything).not.toContain(device.root);
     expect(everything).not.toContain('/Users/someone');
     expect(everything).not.toContain('"cookie"');
     expect(inspected.records.attempts).toEqual([]);
-    expect((await readdir(path, { recursive: true })).some((name) => /sqlite|sessions/.test(name))).toBe(false);
+    expect(
+      (await readdir(path, { recursive: true })).some((name) => /sqlite|sessions/.test(name)),
+    ).toBe(false);
   });
 
   it('fails closed when a record contains a credential instead of rewriting history', async () => {
@@ -257,7 +261,11 @@ describe('job bundles', () => {
     const { path } = await exportFrom(device);
     const target = await destination();
     const preview = await importJobBundle(importOptions(path, target, { dryRun: true }));
-    expect(preview).toMatchObject({ dryRun: true, directory: null, remappedSources: ['source_guide'] });
+    expect(preview).toMatchObject({
+      dryRun: true,
+      directory: null,
+      remappedSources: ['source_guide'],
+    });
     expect(await target.store.repository.read('job_example')).toBeNull();
 
     const report = await importJobBundle(importOptions(path, target));
@@ -267,10 +275,14 @@ describe('job bundles', () => {
     const job = (await target.store.repository.read('job_example'))!;
     expect(job.brief.workspaceId).toBe(target.configuration.id);
     expect(job.status).toMatchObject({ lifecycle: 'paused', revision: 4, delivery: null });
-    expect((await target.store.revisions.revisions('job_example')).map((r) => r.status.revision)).toEqual([1, 2, 3, 4]);
+    expect(
+      (await target.store.revisions.revisions('job_example')).map((r) => r.status.revision),
+    ).toEqual([1, 2, 3, 4]);
     expect(await target.store.repository.plans('job_example')).toEqual([device.plan]);
     const sources = await target.store.research.sources('job_example');
-    expect(sources.find((s) => s.id === 'source_guide')?.input).toMatchObject({ path: join(target.docs, 'guide.md') });
+    expect(sources.find((s) => s.id === 'source_guide')?.input).toMatchObject({
+      path: join(target.docs, 'guide.md'),
+    });
     expect(sources.find((s) => s.id === 'source_elsewhere')).toMatchObject({ status: 'missing' });
     expect((await target.store.repository.operations('job_example'))[0]).toMatchObject({
       status: 'uncertain',
@@ -309,12 +321,18 @@ describe('job bundles', () => {
       }),
     );
     expect(second.attestedApprovals).toEqual(['approval_example']);
-    expect((await trusted.store.repository.approvals('job_example')).map((a) => a.id)).toEqual(['approval_example']);
+    expect((await trusted.store.repository.approvals('job_example')).map((a) => a.id)).toEqual([
+      'approval_example',
+    ]);
     const events = await trusted.store.repository.events('job_example', 0, 10);
-    expect(events.some((e) => e.data.kind === 'operator-approval' && e.data.origin === 'local-cli')).toBe(true);
+    expect(
+      events.some((e) => e.data.kind === 'operator-approval' && e.data.origin === 'local-cli'),
+    ).toBe(true);
 
     const other = await destination();
-    const third = await importJobBundle(importOptions(path, other, { trustedApprovalOrigins: ['remote-bot'] }));
+    const third = await importJobBundle(
+      importOptions(path, other, { trustedApprovalOrigins: ['remote-bot'] }),
+    );
     expect(third.approvals[0]).toMatchObject({ accepted: false });
   });
 
@@ -349,24 +367,39 @@ describe('job bundles', () => {
 
   it('refuses an approval whose digests do not bind the imported plan even from a trusted origin', async () => {
     const device = await sourceDevice();
-    const forged: ApprovalRecord = { ...device.approval, id: 'approval_forged', planDigest: 'b'.repeat(64) };
+    const forged: ApprovalRecord = {
+      ...device.approval,
+      id: 'approval_forged',
+      planDigest: 'b'.repeat(64),
+    };
     const second = fixtureMutation((await device.store.repository.read('job_example'))!);
     second.approvals = [forged];
     await device.store.repository.commit(second);
     const { path } = await exportFrom(device);
     const target = await destination();
-    const report = await importJobBundle(importOptions(path, target, { trustedApprovalOrigins: ['local-cli'] }));
-    expect(report.approvals.find((a) => a.approvalId === 'approval_forged')).toMatchObject({ accepted: false });
-    expect(report.approvals.find((a) => a.approvalId === 'approval_example')).toMatchObject({ accepted: true });
+    const report = await importJobBundle(
+      importOptions(path, target, { trustedApprovalOrigins: ['local-cli'] }),
+    );
+    expect(report.approvals.find((a) => a.approvalId === 'approval_forged')).toMatchObject({
+      accepted: false,
+    });
+    expect(report.approvals.find((a) => a.approvalId === 'approval_example')).toMatchObject({
+      accepted: true,
+    });
   });
 
   it('maps source tokens through explicit roots and never lets them escape', () => {
     const roots = ['/work/docs', '/work/code'];
-    expect(portableSourceReference({ kind: 'file', path: '/work/code/a/b.ts', copy: false }, roots).token).toBe(
-      'tutorialx-source-root:1/a/b.ts',
-    );
-    expect(resolveSourceReference('tutorialx-source-root:1/a/b.ts', { '1': '/home/me/code/' })).toBe('/home/me/code/a/b.ts');
-    expect(resolveSourceReference('tutorialx-source-root:1/../x', { '1': '/home/me/code' })).toBeNull();
+    expect(
+      portableSourceReference({ kind: 'file', path: '/work/code/a/b.ts', copy: false }, roots)
+        .token,
+    ).toBe('tutorialx-source-root:1/a/b.ts');
+    expect(
+      resolveSourceReference('tutorialx-source-root:1/a/b.ts', { '1': '/home/me/code/' }),
+    ).toBe('/home/me/code/a/b.ts');
+    expect(
+      resolveSourceReference('tutorialx-source-root:1/../x', { '1': '/home/me/code' }),
+    ).toBeNull();
     expect(resolveSourceReference('tutorialx-external:notes.md', { '1': '/x' })).toBeNull();
   });
 });

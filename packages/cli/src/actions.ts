@@ -65,6 +65,11 @@ import { diagnoseRecipe } from './doctor.js';
 import { jobDirectory, workspaceDatabase } from './files.js';
 import { executeInspectionAction } from './inspection.js';
 import { createLifecycleHandler } from './lifecycle.js';
+import {
+  executePortabilityAction,
+  PORTABILITY_ACTIONS,
+  type PortabilityAction,
+} from './portability.js';
 import { executeSkillCommand, SkillCommandFailure } from './skill.js';
 import { createSubmissionHandler } from './submissions.js';
 
@@ -72,6 +77,14 @@ export const MAX_REQUEST_BYTES = 1024 * 1024;
 export const MAX_RESPONSE_BYTES = 256 * 1024;
 
 const descriptions: Record<keyof typeof FOUNDATION_ACTION_SCHEMAS, string> = {
+  'bundle.export':
+    'Export a checksummed portable job bundle without credentials or live execution state.',
+  'bundle.import':
+    'Preview or import a job bundle with path remapping, cleared leases, and untrusted approvals by default.',
+  'workspace.clean': 'Preview retention cleanup; apply only an exact reviewed plan digest.',
+  'workspace.backup': 'Create a verified metadata backup without touching job content.',
+  'workspace.migrate':
+    'Preview or apply workspace migrations after a verified backup; nothing is deleted.',
   'skill.install': 'Preview or explicitly apply a managed skill installation.',
   'skill.update': 'Preview or explicitly apply a managed skill update.',
   'skill.remove': 'Preview or explicitly remove only managed skill files.',
@@ -128,12 +141,18 @@ export function foundationActionDescriptors(): ActionDescriptor[] {
       description,
       inputSchemaId: `urn:tutorialx:action:1:${name}:input`,
       outputSchemaId: 'urn:tutorialx:schema:1:ActionResponse',
-      readOnly: name !== 'workspace.init' && !mutations.has(name) && !name.startsWith('skill.'),
+      readOnly:
+        name !== 'workspace.init' &&
+        !mutations.has(name) &&
+        !name.startsWith('skill.') &&
+        !(PORTABILITY_ACTIONS as readonly string[]).includes(name),
       asynchronous: ['job.run', 'job.check', 'job.export', 'job.retry', 'job.resume'].includes(
         name,
       ),
       requiredCapabilities:
-        name.startsWith('skill.') || ['plan.approve', ...lifecycleActions].includes(name)
+        name.startsWith('skill.') ||
+        (PORTABILITY_ACTIONS as readonly string[]).includes(name) ||
+        ['plan.approve', ...lifecycleActions].includes(name)
           ? ['operator']
           : [],
       requiresRevision: mutations.has(name) && name !== 'job.create',
@@ -464,6 +483,18 @@ export function createActionService(options: ActionServiceOptions) {
         throw error;
       }
     }
+    if ((PORTABILITY_ACTIONS as readonly string[]).includes(request.action))
+      return ok(
+        await executePortabilityAction(
+          request.action as PortabilityAction,
+          parsed.data as JsonObject,
+          {
+            options,
+            now,
+            open,
+          },
+        ),
+      );
     if (request.action === 'schema') {
       const { name } = schemaInputSchema.parse(parsed.data);
       if (name in FOUNDATION_ACTION_SCHEMAS)
