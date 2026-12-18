@@ -3,6 +3,7 @@ export * from './approval.js';
 export * from './artifact-staging.js';
 export * from './artifacts.js';
 export * from './batch.js';
+export * from './batch-run.js';
 export * from './catalog.js';
 export * from './cli-actions.js';
 export * from './common.js';

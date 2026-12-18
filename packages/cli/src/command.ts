@@ -120,7 +120,11 @@ export async function runCommand(
       let action = words[0] ?? 'capabilities';
       let params = input;
       if (action === 'init') action = 'workspace.init';
-      else if (['job', 'source', 'workspace', 'plan', 'artifact', 'skill'].includes(action)) {
+      else if (
+        ['job', 'source', 'workspace', 'plan', 'artifact', 'skill', 'batch', 'worker'].includes(
+          action,
+        )
+      ) {
         if (!words[1]) throw new Error(`Select a ${action} subcommand.`);
         action = `${action}.${words[1]}`;
         if (words[2] && ['job.inspect', 'job.context'].includes(action))

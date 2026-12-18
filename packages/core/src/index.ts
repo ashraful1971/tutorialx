@@ -1,4 +1,7 @@
 export type { ContractVersion } from '@tutorialx/contracts';
+export * from './batches/manifest.js';
+export * from './batches/schedule.js';
+export * from './batches/status.js';
 export * from './delivery/current.js';
 export * from './delivery/package.js';
 export * from './jobs/artifact-acceptance.js';

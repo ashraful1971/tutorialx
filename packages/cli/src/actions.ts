@@ -60,6 +60,7 @@ import {
   json,
   next,
 } from './action-support.js';
+import { createBatchHandler } from './batches.js';
 import { builtInSettings } from './defaults.js';
 import { diagnoseRecipe } from './doctor.js';
 import { jobDirectory, workspaceDatabase } from './files.js';
@@ -102,7 +103,17 @@ const descriptions: Record<keyof typeof FOUNDATION_ACTION_SCHEMAS, string> = {
   'job.retry': 'Request retry of a failed job after classifying prior operations.',
   'job.check': 'Request quality checks from a capable worker.',
   'job.export': 'Request gated export from a capable worker.',
+  'batch.create':
+    'Import JSON, CSV, or agent-submitted topics as an idempotent batch of independent jobs.',
+  'batch.show': 'Show aggregate batch status, shared budget, and per-topic queued reasons.',
+  'batch.list': 'List bounded batch summaries.',
+  'batch.run': 'Admit eligible topics to capable workers under shared budget and deadline.',
+  'batch.cancel': 'Cancel the batch and its unfinished jobs while preserving accounted charges.',
+  'worker.advertise': 'Advertise worker capabilities and resource limits for batch scheduling.',
+  'worker.list': 'List unexpired worker capability advertisements.',
 };
+const batchMutations = new Set(['batch.create', 'batch.run', 'batch.cancel', 'worker.advertise']);
+const batchActions = (name: string) => name.startsWith('batch.') || name.startsWith('worker.');
 const lifecycleActions = new Set([
   'job.run',
   'job.pause',
@@ -119,6 +130,7 @@ const mutations = new Set([
   'plan.approve',
   'plan.revise',
   ...lifecycleActions,
+  ...batchMutations,
 ]);
 
 export function foundationActionDescriptors(): ActionDescriptor[] {
@@ -133,10 +145,11 @@ export function foundationActionDescriptors(): ActionDescriptor[] {
         name,
       ),
       requiredCapabilities:
-        name.startsWith('skill.') || ['plan.approve', ...lifecycleActions].includes(name)
+        name.startsWith('skill.') ||
+        ['plan.approve', 'batch.run', 'batch.cancel', ...lifecycleActions].includes(name)
           ? ['operator']
           : [],
-      requiresRevision: mutations.has(name) && name !== 'job.create',
+      requiresRevision: mutations.has(name) && name !== 'job.create' && !batchActions(name),
       requiresIdempotency: mutations.has(name),
     }),
   );
@@ -390,6 +403,29 @@ export function createActionService(options: ActionServiceOptions) {
   };
   const control = createLifecycleHandler(dependencies);
   const submit = createSubmissionHandler(dependencies);
+  const batchHandler = createBatchHandler(dependencies, {
+    control,
+    async createJob(persistence, jobId, brief) {
+      const workspace = await layout.readConfiguration();
+      if (!workspace)
+        throw new ActionFailure('MISSING_PREREQUISITE', 'Initialize the workspace first.');
+      const created = await createWorkspaceJob(layout, { newId: () => jobId, now }, brief);
+      const record: JobRecord = {
+        brief: created.brief,
+        status: {
+          jobId,
+          revision: 1,
+          lifecycle: 'waiting',
+          waitReason: 'input',
+          delivery: null,
+          completedStages: 0,
+          totalStages: 0,
+        },
+      };
+      await persistence.repository.create(record);
+      return record;
+    },
+  });
 
   async function dispatch(request: ActionRequest): Promise<ActionResponse> {
     if (
@@ -437,6 +473,7 @@ export function createActionService(options: ActionServiceOptions) {
     if (
       mutations.has(request.action) &&
       request.action !== 'job.create' &&
+      !batchActions(request.action) &&
       request.expectedRevision === null
     )
       throw new ActionFailure('INVALID_INPUT', 'Supply expectedRevision from current job context.');
@@ -539,6 +576,8 @@ export function createActionService(options: ActionServiceOptions) {
     }
     const { workspace, persistence } = await open();
     try {
+      if (batchActions(request.action))
+        return await batchHandler(request, parsed.data, workspace, persistence);
       if (request.action === 'job.create') {
         const input = jobCreationSchema.parse(parsed.data);
         if (input.sourceIds?.length)

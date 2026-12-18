@@ -9,6 +9,7 @@ import { approvalRecordSchema } from './approval.js';
 import { artifactLineageSchema, stagedArtifactSchema } from './artifact-staging.js';
 import { artifactManifestSchema } from './artifacts.js';
 import { batchManifestSchema } from './batch.js';
+import { batchRecordSchema, workerCapabilitySchema } from './batch-run.js';
 import {
   jobContextInputSchema,
   jobIdentityInputSchema,
@@ -144,6 +145,8 @@ export const PUBLIC_SCHEMAS = {
   AssetPreparationRequest: assetPreparationRequestSchema,
   AssetResult: assetResultSchema,
   BatchManifest: batchManifestSchema,
+  BatchRecord: batchRecordSchema,
+  WorkerCapability: workerCapabilitySchema,
   CaptionTrack: captionTrackSchema,
   CompositionGraph: compositionGraphSchema,
   CaptureResult: captureResultSchema,

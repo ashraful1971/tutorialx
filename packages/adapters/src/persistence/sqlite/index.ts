@@ -1,4 +1,5 @@
 import type {
+  BatchRepository,
   JobRepository,
   JobRevisionRepository,
   OperationRepository,
@@ -7,6 +8,7 @@ import type {
   WorkflowRepository,
 } from '@tutorialx/contracts';
 import { idSchema } from '@tutorialx/contracts';
+import { sqliteBatches } from './batches.js';
 import { sqliteCoordination } from './coordination.js';
 import { sqliteDatabase } from './database.js';
 import { sqliteOperations } from './operations.js';
@@ -19,6 +21,7 @@ export interface SqlitePersistence {
   coordinator: ResourceCoordinator;
   workflow: WorkflowRepository;
   operations: OperationRepository;
+  batches: BatchRepository;
 }
 
 /** SQLite is loaded only when selected. Node 22.12 requires --experimental-sqlite. */
@@ -118,5 +121,10 @@ export async function createSqlitePersistence(options: {
     },
   };
   const ports = sqliteRepository(db, base);
-  return { ...ports, coordinator: sqliteCoordination(db, base), operations: sqliteOperations(db) };
+  return {
+    ...ports,
+    coordinator: sqliteCoordination(db, base),
+    operations: sqliteOperations(db),
+    batches: sqliteBatches(db),
+  };
 }

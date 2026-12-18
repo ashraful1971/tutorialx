@@ -128,10 +128,10 @@ Milestones: M1 = groups 1-5; M2 = groups 6-11; M3 = groups 12-13; M4 = groups 14
 
 ## 15. M4: Batch control and resource-aware scheduling
 
-- [ ] 15.1 Implement normalized JSON/CSV/agent-submitted topic manifests, stable batch/item IDs, explicit duplicate handling, shared profile snapshots, and per-item overrides; verify rerunning an import cannot create accidental duplicate jobs.
-- [ ] 15.2 Implement aggregate status, independent failure handling, review/autonomous policies, and shared budget/deadline enforcement; verify one deficient topic waits while unrelated authorized jobs continue.
-- [ ] 15.3 Implement worker capability advertising and CPU/RAM/GPU/disk/browser-fixture/provider-rate scheduling limits; verify conflicting fixture jobs serialize and incompatible worker assignments remain queued with actionable reasons.
-- [ ] 15.4 Document batch presets, failure modes, cancellation, and spending behavior; verify a mixed five-topic local batch produces independent outcomes and respects a deliberately constrained shared budget.
+- [x] 15.1 Implement normalized JSON/CSV/agent-submitted topic manifests, stable batch/item IDs, explicit duplicate handling, shared profile snapshots, and per-item overrides; verify rerunning an import cannot create accidental duplicate jobs.
+- [x] 15.2 Implement aggregate status, independent failure handling, review/autonomous policies, and shared budget/deadline enforcement; verify one deficient topic waits while unrelated authorized jobs continue.
+- [x] 15.3 Implement worker capability advertising and CPU/RAM/GPU/disk/browser-fixture/provider-rate scheduling limits; verify conflicting fixture jobs serialize and incompatible worker assignments remain queued with actionable reasons.
+- [x] 15.4 Document batch presets, failure modes, cancellation, and spending behavior; verify a mixed five-topic local batch produces independent outcomes and respects a deliberately constrained shared budget.
 
 ## 16. M4: Self-hosted cloud execution and isolation
 
