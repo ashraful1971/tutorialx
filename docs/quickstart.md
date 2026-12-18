@@ -94,3 +94,7 @@ repository, credentials, workspace, or host dependency tree is mounted. The
 [machine-readable report](verification/m1-foundation.json) records the public
 actions. This demonstrates the M1 foundation gate and does not claim real
 narration, recording, rendering, or checked MP4 delivery.
+
+## Producing a video
+
+To run an approved job to a checked MP4 locally, see [full video](full-video.md).

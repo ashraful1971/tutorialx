@@ -55,7 +55,7 @@ it('preflights an isolated context and accepts only a closed, probed recording a
     allowedOrigins: [fixture.origin],
     allowedMutationTargets: [`${fixture.origin}/admin/settings`],
     settingsDigest: 'a'.repeat(64),
-    ffprobePath: '/opt/homebrew/bin/ffprobe',
+    ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
     assertionTimeoutMs: 1_000,
   });
   const request: CaptureRequest = {
@@ -186,7 +186,7 @@ it('keeps a focused essential checkpoint readable in a vertical fixture preview'
     allowedOrigins: [fixture.origin],
     allowedMutationTargets: [`${fixture.origin}/admin/settings`],
     settingsDigest: 'a'.repeat(64),
-    ffprobePath: '/opt/homebrew/bin/ffprobe',
+    ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
     assertionTimeoutMs: 1_000,
     scrollDurationMs: 250,
   });
@@ -256,7 +256,7 @@ it('rejects expired private sessions and missing or malformed finalized recordin
     privateSessionDirectory: sessions,
     allowedOrigins: ['https://demo.example'],
     settingsDigest: 'a'.repeat(64),
-    ffprobePath: '/opt/homebrew/bin/ffprobe',
+    ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
   });
   const preflight = await provider.preflight(
     {
@@ -283,7 +283,7 @@ it('rejects expired private sessions and missing or malformed finalized recordin
   await expect(
     probeFinalizedCapture(
       Buffer.alloc(0),
-      '/opt/homebrew/bin/ffprobe',
+      process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
       new AbortController().signal,
       { width: 640, height: 480 },
     ),
@@ -291,7 +291,7 @@ it('rejects expired private sessions and missing or malformed finalized recordin
   await expect(
     probeFinalizedCapture(
       Buffer.from('not a video'),
-      '/opt/homebrew/bin/ffprobe',
+      process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
       new AbortController().signal,
       { width: 640, height: 480 },
     ),
@@ -336,7 +336,7 @@ it('locks and reconciles a shared fixture, scopes mutations, masks footage, and 
     allowedOrigins: [fixture.origin],
     allowedMutationTargets: [`${fixture.origin}/admin/settings`],
     settingsDigest: 'a'.repeat(64),
-    ffprobePath: '/opt/homebrew/bin/ffprobe',
+    ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
     assertionTimeoutMs: 1_000,
     typingDelayMs: 10,
     resourceCoordinator: store.coordinator,
@@ -400,7 +400,7 @@ it('locks and reconciles a shared fixture, scopes mutations, masks footage, and 
       allowedOrigins: [fixture.origin],
       allowedMutationTargets: [],
       settingsDigest: 'a'.repeat(64),
-      ffprobePath: '/opt/homebrew/bin/ffprobe',
+      ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
       resourceCoordinator: store.coordinator,
       reconcileFixture,
     });
@@ -446,7 +446,7 @@ it('fails an asserted save result and retains screenshot evidence instead of cla
     allowedOrigins: [fixture.origin],
     allowedMutationTargets: [`${fixture.origin}/admin/settings`],
     settingsDigest: 'a'.repeat(64),
-    ffprobePath: '/opt/homebrew/bin/ffprobe',
+    ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
     assertionTimeoutMs: 500,
   });
   try {

@@ -1,0 +1,146 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import type { CompositionGraph, CompositionNode, FocusRegion } from '@tutorialx/contracts';
+
+export interface CompositionTheme {
+  brandName: string;
+  primaryColor: string;
+  fontFamily: string;
+}
+
+export interface CompositionDocumentInput {
+  graph: CompositionGraph;
+  /** Staged project-relative path for every artifact referenced by graph nodes. */
+  assetPaths: Readonly<Record<string, string>>;
+  theme: CompositionTheme;
+}
+
+const escapeHtml = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+const seconds = (microseconds: number) => (microseconds / 1_000_000).toFixed(6);
+const color = (value: string) => (/^#[0-9a-fA-F]{6}$/.test(value) ? value : '#176bff');
+const font = (value: string) => value.replaceAll(/[^A-Za-z0-9 ,_-]/g, '');
+
+function timed(node: CompositionNode, track: number) {
+  return `id="${escapeHtml(node.id)}" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}"`;
+}
+const layer = (node: CompositionNode) => `z-index:${node.layer + 1000};`;
+
+/** CSS transform that centers the selected source region and scales it to fill the frame. */
+function cropTransform(region: FocusRegion | null): string {
+  if (!region) return '';
+  const scale = Math.max(1, Math.min(8, 1 / Math.max(region.width, region.height)));
+  const tx = (0.5 - (region.x + region.width / 2)) * 100;
+  const ty = (0.5 - (region.y + region.height / 2)) * 100;
+  return `transform:scale(${scale.toFixed(4)}) translate(${tx.toFixed(3)}%,${ty.toFixed(3)}%);`;
+}
+
+function element(node: CompositionNode, input: CompositionDocumentInput, track: number): string {
+  const attributes = timed(node, track);
+  const asset = (id: string) => {
+    const path = input.assetPaths[id];
+    if (!path) throw new Error('COMPOSITION_ASSET_PATH_MISSING');
+    return escapeHtml(path);
+  };
+  if (node.kind === 'title')
+    return `<section class="clip card ${node.align}" ${attributes} style="${layer(node)}"><h1>${escapeHtml(node.text)}</h1>${node.subtitle ? `<p class="sub">${escapeHtml(node.subtitle)}</p>` : ''}</section>`;
+  if (node.kind === 'text')
+    return `<section class="clip card ${node.align}" ${attributes} style="${layer(node)}"><p class="body">${escapeHtml(node.text).replaceAll('\n', '<br>')}</p></section>`;
+  if (node.kind === 'image')
+    return `<section class="clip frame" ${attributes} style="${layer(node)}"><img src="${asset(node.artifactId)}" alt="" style="object-fit:${node.fit};${cropTransform(node.crop)}"></section>`;
+  if (node.kind === 'video' || node.kind === 'capture') {
+    // A video must be timed directly under the stage; a timed wrapper would desynchronize frames.
+    const masks =
+      node.kind === 'capture'
+        ? node.masks
+            .map(
+              (mask, index) =>
+                `<i id="${escapeHtml(node.id)}_mask_${index}" class="clip mask" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="left:${mask.x * 100}%;top:${mask.y * 100}%;width:${mask.width * 100}%;height:${mask.height * 100}%;inset:auto;z-index:${node.layer + 1001}"></i>`,
+            )
+            .join('')
+        : '';
+    return `<video class="clip media" ${attributes} src="${asset(node.artifactId)}" muted playsinline data-has-audio="false" data-media-start="${seconds(node.sourceStartUs)}" style="${layer(node)}object-fit:${node.fit};${cropTransform(node.crop)}"></video>${masks}`;
+  }
+  if (node.kind === 'diagram') {
+    const count = Math.max(1, node.nodes.length);
+    const boxes = node.nodes
+      .map((entry, index) => {
+        const edge = node.edges.find((candidate) => candidate.from === entry.id);
+        return `<div class="node" style="left:${(100 / count) * index + 100 / count / 2}%"><b>${escapeHtml(entry.label)}</b>${edge?.label ? `<small>${escapeHtml(edge.label)}</small>` : ''}</div>`;
+      })
+      .join('');
+    return `<section class="clip diagram" ${attributes} style="${layer(node)}">${boxes}</section>`;
+  }
+  if (node.kind === 'callout')
+    return `<section class="clip callout" ${attributes} style="${layer(node)}"><span style="left:${node.region.x * 100}%;top:${node.region.y * 100}%">${escapeHtml(node.text)}</span></section>`;
+  // focus, transition, audio and captions carry no standalone visual in this renderer. Audio is
+  // mixed and muxed by FFmpeg, captions are exported from the accepted track, and cuts are literal.
+  return '';
+}
+
+/** Deterministic, script-free HyperFrames composition. Authored text is escaped, never executed. */
+export function renderCompositionDocument(input: CompositionDocumentInput): string {
+  const { graph, theme } = input;
+  const primary = color(theme.primaryColor);
+  const family = font(theme.fontFamily) || 'sans-serif';
+  const nodes = [...graph.nodes].sort(
+    (a, b) => a.range.startUs - b.range.startUs || a.layer - b.layer || (a.id < b.id ? -1 : 1),
+  );
+  const body = nodes
+    .map((node, index) => element(node, input, index % 8))
+    .filter(Boolean)
+    .join('\n    ');
+  const brand = theme.brandName
+    ? `<div id="brand" class="brand clip" data-start="0" data-duration="${seconds(graph.durationUs)}" data-track-index="9" style="z-index:5000">${escapeHtml(theme.brandName)}</div>`
+    : '';
+  return `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f6fb; }
+      #root { position: relative; width: ${graph.variant.width}px; height: ${graph.variant.height}px; background: #f4f6fb; font-family: "${family}", Inter, Arial, sans-serif; color: #101828; overflow: hidden; }
+      .clip { position: absolute; inset: 0; }
+      .card { display: flex; flex-direction: column; justify-content: center; padding: 8%; gap: 2.5%; background: linear-gradient(135deg, #f4f6fb 0%, #e3ebfb 100%); }
+      .card.center { align-items: center; text-align: center; }
+      .card.end { align-items: flex-end; text-align: right; }
+      .card h1 { margin: 0; font-size: ${Math.round(graph.variant.height * 0.085)}px; line-height: 1.12; font-weight: 800; color: #101828; border-left: ${Math.round(graph.variant.height * 0.012)}px solid ${primary}; padding-left: 2.5%; }
+      .card.center h1 { border-left: 0; padding-left: 0; }
+      .card .sub { margin: 0; font-size: ${Math.round(graph.variant.height * 0.042)}px; color: #344054; }
+      .card .body { margin: 0; font-size: ${Math.round(graph.variant.height * 0.052)}px; line-height: 1.35; color: #1d2939; max-width: 92%; }
+      .frame { display: block; background: #eef2f8; overflow: hidden; }
+      .frame img, .media { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
+      .mask { position: absolute; background: #98a2b3; }
+      .diagram { background: #f4f6fb; }
+      .diagram .node { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 14%; padding: 2.4% 2.6%; border: 4px solid ${primary}; border-radius: 18px; background: #ffffff; text-align: center; font-size: ${Math.round(graph.variant.height * 0.04)}px; }
+      .diagram small { display: block; margin-top: 8px; color: #475467; font-size: 0.6em; }
+      .callout span { position: absolute; padding: 10px 18px; border-radius: 12px; background: ${primary}; color: #ffffff; font-size: ${Math.round(graph.variant.height * 0.034)}px; }
+      .brand { inset: auto auto ${Math.round(graph.variant.height * 0.03)}px ${Math.round(graph.variant.width * 0.03)}px; width: auto; height: auto; padding: 6px 14px; border-radius: 10px; background: ${primary}; color: #ffffff; font-weight: 700; font-size: ${Math.round(graph.variant.height * 0.026)}px; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="root" data-no-timeline data-start="0" data-duration="${seconds(graph.durationUs)}" data-width="${graph.variant.width}" data-height="${graph.variant.height}">
+    ${body}
+    ${brand}
+    </div>
+  </body>
+</html>
+`;
+}
+
+/** Writes the composition project directory consumed by the pinned HyperFrames renderer adapter. */
+export async function writeCompositionProject(
+  directory: string,
+  input: CompositionDocumentInput,
+): Promise<{ indexPath: string }> {
+  const indexPath = join(directory, 'index.html');
+  await mkdir(dirname(indexPath), { recursive: true, mode: 0o700 });
+  await writeFile(indexPath, renderCompositionDocument(input), { mode: 0o600, flag: 'wx' });
+  return { indexPath };
+}
