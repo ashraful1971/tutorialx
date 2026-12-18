@@ -66,12 +66,12 @@ import { diagnoseRecipe } from './doctor.js';
 import { jobDirectory, workspaceDatabase } from './files.js';
 import { executeInspectionAction } from './inspection.js';
 import { createLifecycleHandler } from './lifecycle.js';
-import { localSpeechCapabilities, localSpeechDoctorProviders } from './providers.js';
 import {
   executePortabilityAction,
   PORTABILITY_ACTIONS,
   type PortabilityAction,
 } from './portability.js';
+import { localSpeechCapabilities, localSpeechDoctorProviders } from './providers.js';
 import { executeSkillCommand, SkillCommandFailure } from './skill.js';
 import { createSubmissionHandler } from './submissions.js';
 
