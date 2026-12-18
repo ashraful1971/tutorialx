@@ -1,4 +1,4 @@
-const packageNames = ['contracts', 'core', 'adapters', 'cli'];
+const packageNames = ['contracts', 'core', 'adapters', 'cloud', 'cli'];
 
 module.exports = {
   forbidden: [
