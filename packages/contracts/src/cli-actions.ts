@@ -7,12 +7,15 @@ import { INSPECTION_ACTION_SCHEMAS } from './inspection.js';
 import { jobCreationSchema, planRevisionSchema } from './planning.js';
 import { PORTABILITY_ACTION_SCHEMAS } from './portability.js';
 import { qualityFindingSchema, reviewResultSchema } from './quality.js';
+import { executionPolicySchema } from './settings.js';
 import { SKILL_ACTION_SCHEMAS } from './skill-actions.js';
 import { evidenceRecordSchema, researchReportSchema, sourceRegistrationSchema } from './sources.js';
 
 export const workspaceInitInputSchema = z.strictObject({
   contentRoot: z.string().min(1).max(4096).optional(),
   sourceRoots: z.array(z.string().min(1).max(4096)).min(1).max(100).optional(),
+  /** Applied only when the workspace is created: raises the policy ceiling beyond the local-only default. */
+  policyCeiling: executionPolicySchema.partial().optional(),
 });
 export const jobIdentityInputSchema = z.strictObject({ jobId: idSchema });
 const rangeShape = {

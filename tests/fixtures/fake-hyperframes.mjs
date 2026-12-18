@@ -36,6 +36,13 @@ const result = spawnSync(
     'lavfi',
     '-i',
     `color=c=${color}:s=${width}x${height}:r=30:d=${duration}`,
+    // A visible block keeps frames non-blank for reviewers; FAKE_RENDER_COLOR=black stays black.
+    ...(color === 'black'
+      ? []
+      : [
+          '-vf',
+          `drawbox=x=${width / 8}:y=${height / 4}:w=${width / 2}:h=${height / 4}:color=0x176bff:t=fill`,
+        ]),
     '-pix_fmt',
     'yuv420p',
     '-c:v',

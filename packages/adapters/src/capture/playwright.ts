@@ -679,8 +679,10 @@ export function createPlaywrightCaptureProvider(
       try {
         lease = await acquireFixture(request, context);
         if (lease && options.reconcileFixture) await options.reconcileFixture(request, context);
-        const captureStarted = process.hrtime.bigint();
+        // Recording time zero is the page's creation, so launch latency is not counted as footage.
+        let captureStarted = process.hrtime.bigint();
         const opened = await open(request, context, true);
+        captureStarted = process.hrtime.bigint();
         if (opened.diagnostics.length) {
           await opened.page.context().close();
           await opened.browser.close();

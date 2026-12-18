@@ -11,12 +11,15 @@ import {
   type JobRecord,
   type JobStatus,
   type JsonObject,
+  type RepairPlan,
   type ResourceLease,
   type StageAttempt,
   type WorkspaceConfig,
 } from '@tutorialx/contracts';
+import { invalidateRepairAttempts } from '@tutorialx/core';
 import { createActionService } from '../actions.js';
 import { jobDirectory } from '../files.js';
+import { defaultWorkerProviders } from '../providers.js';
 import {
   fileDigest,
   PRODUCTION_STAGES,
@@ -26,6 +29,12 @@ import {
   StageFailure,
   type ToolPaths,
 } from './production.js';
+import {
+  RepairRequested,
+  StageWait,
+  type SubmittedReview,
+  type WorkerProviders,
+} from './stage-kit.js';
 
 export interface WorkerOptions {
   projectDirectory: string;
@@ -37,7 +46,12 @@ export interface WorkerOptions {
   now?(): string;
   log?(line: string): void;
   tools?: Partial<ToolPaths>;
+  /** Replace individual provider factories (voice, alignment, capture), mainly for tests. */
+  providers?: Partial<WorkerProviders>;
 }
+
+/** The identity under which the worker produces media. A reviewer may not share it. */
+export const WORKER_ACTOR_ID = 'tutorialx_worker';
 
 export interface WorkerSummary {
   handled: { jobId: string; request: string; outcome: string }[];
@@ -96,7 +110,7 @@ export async function runWorker(
   const service = createActionService({
     projectDirectory: options.projectDirectory,
     now,
-    authority: { actorId: 'tutorialx_worker', actions: ['*'], roles: [], principalRole: 'worker' },
+    authority: { actorId: WORKER_ACTOR_ID, actions: ['*'], roles: [], principalRole: 'worker' },
   });
   const { workspace, persistence } = await service.worker.open();
   const repository = persistence.repository;
@@ -312,8 +326,52 @@ export async function runWorker(
     const publish =
       kind === 'export' || (kind !== 'check' && settings.policy.mode === 'autonomous');
     const stages: StageDefinition[] = PRODUCTION_STAGES.filter(
-      (stage) => stage.id !== 'deliver' || publish,
+      (stage) =>
+        (stage.id !== 'deliver' || publish) &&
+        (!stage.applies || stage.applies({ plan, settings })),
     );
+    const providers: WorkerProviders = { ...defaultWorkerProviders(), ...options.providers };
+    const artifactsOf = async (): Promise<ArtifactManifest[]> => {
+      const all: ArtifactManifest[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: Awaited<ReturnType<typeof repository.artifacts>> = await repository.artifacts(
+          jobId,
+          cursor,
+          100,
+        );
+        all.push(...page.artifacts);
+        cursor = page.nextCursor ?? null;
+      } while (cursor);
+      return all;
+    };
+    const reviewsOf = async (): Promise<SubmittedReview[]> =>
+      (await service.worker.events(persistence, jobId)).flatMap((item) => {
+        const payload = item.data.payload as
+          | { kind?: string; review?: unknown; findings?: unknown }
+          | undefined;
+        if (item.data.kind !== 'review' || payload?.kind !== 'review') return [];
+        return [
+          {
+            actorId: String(item.data.actorId ?? ''),
+            review: payload.review as SubmittedReview['review'],
+            findings: (payload.findings ?? []) as SubmittedReview['findings'],
+          },
+        ];
+      });
+    const repairsSpent = async () =>
+      (await service.worker.events(persistence, jobId)).filter(
+        (item) => item.data.kind === 'repair-round',
+      ).length;
+    const services = {
+      artifacts: artifactsOf,
+      attempts: () => repository.attempts(jobId),
+      reviews: reviewsOf,
+      jobRevision: async () => (await repository.read(jobId))!.status.revision,
+      repository,
+      resources: persistence.coordinator,
+      producerActorId: WORKER_ACTOR_ID,
+    };
     await commit(jobId, (record) => ({
       status: {
         lifecycle: 'running',
@@ -336,199 +394,276 @@ export async function runWorker(
 
     const upstream: Record<string, JsonObject> = {};
     let completed = 0;
-    for (const stage of stages) {
-      if (abort.aborted) return await stopped(jobId, stopReason());
-      const attemptsNow = await repository.attempts(jobId);
-      const environmentBase = (attemptId: string): StageEnvironment => ({
-        jobId,
-        jobDirectory: directory,
-        projectDirectory: options.projectDirectory,
-        plan,
-        settings,
-        settingsDigest,
-        sources,
-        signal: abort,
-        attemptId,
-        tools,
-        now,
-        upstream,
-        publish,
-      });
-      let inputs: JsonObject;
-      try {
-        inputs = await stage.inputs(environmentBase('attempt_probe'));
-      } catch (error) {
-        return failJob(jobId, null, stage, error);
-      }
-      const inputDigest = sha({ stage: stage.id, plan: plan.revision, inputs });
-      const reusable = attemptsNow
-        .filter(
-          (attempt) =>
-            attempt.stageId === stage.id &&
-            attempt.status === 'succeeded' &&
-            attempt.inputDigest === inputDigest,
-        )
-        .at(-1);
-      if (reusable) {
-        const result = await readResult(directory, reusable.id);
-        if (result) {
-          upstream[stage.id] = result;
-          completed++;
-          await commit(jobId, (record) => ({
-            status: { completedStages: completed },
-            events: [
-              event(record, reusable.id, {
-                kind: 'stage-reused',
-                stage: stage.id,
-                attemptId: reusable.id,
-              }),
-            ],
-          }));
-          continue;
-        }
-      }
-      for (;;) {
-        const prior = (await repository.attempts(jobId)).filter(
-          (attempt) => attempt.stageId === stage.id,
-        );
-        const failures = prior.filter(
-          (attempt) =>
-            attempt.status === 'failed' &&
-            attempt.inputDigest === inputDigest &&
-            attempt.createdAt >= dispatch.availableAt,
-        ).length;
-        if (failures >= settings.policy.maxAttempts)
-          return failJob(
-            jobId,
-            null,
-            stage,
-            new StageFailure(
-              'ATTEMPTS_EXHAUSTED',
-              `${stage.id} failed ${failures} times; request a retry after fixing the cause.`,
-            ),
-          );
-        const attemptId = `attempt_${randomUUID().replaceAll('-', '')}`;
-        const attempt: StageAttempt = {
-          schemaVersion: 1,
-          id: attemptId,
-          createdAt: now(),
+    let repairsUsed = await repairsSpent();
+    restart: for (;;) {
+      for (const stage of stages) {
+        if (abort.aborted) return await stopped(jobId, stopReason());
+        const attemptsNow = await repository.attempts(jobId);
+        const environmentBase = (attemptId: string): StageEnvironment => ({
+          workspaceId: workspace.id,
+          providers,
+          services,
+          repairsUsed,
           jobId,
-          jobRevision: (await repository.read(jobId))!.status.revision,
-          stageId: stage.id,
-          stageKind: stage.id,
-          attempt: Math.max(0, ...prior.map((item) => item.attempt)) + 1,
-          inputDigest,
-          status: 'running',
-          lease: {
-            workerId,
-            token: lease.token,
-            expiresAt: new Date(Date.parse(now()) + stageLeaseMs).toISOString(),
-          },
-          waitReason: null,
-          startedAt: now(),
-          finishedAt: null,
-          outputArtifactIds: [],
-          diagnostic: null,
-        };
-        await commit(jobId, (record) => ({
-          attempts: [attempt],
-          events: [
-            event(record, attemptId, {
-              kind: 'stage-started',
-              stage: stage.id,
-              attempt: attempt.attempt,
-            }),
-          ],
-        }));
-        faultPoint(`${stage.id}:running`);
+          jobDirectory: directory,
+          projectDirectory: options.projectDirectory,
+          plan,
+          settings,
+          settingsDigest,
+          sources,
+          signal: abort,
+          attemptId,
+          tools,
+          now,
+          upstream,
+          publish,
+        });
+        let inputs: JsonObject;
         try {
-          const product = await stage.run(environmentBase(attemptId));
-          if (abort.aborted) throw abort.reason ?? new Error('ABORTED');
-          faultPoint(`${stage.id}:before-accept`);
-          const artifacts = await manifests(workspace, directory, jobId, attempt, settingsDigest, [
-            ...product.files,
-            ...(await resultFile(directory, attemptId, product.result)),
-          ]);
-          const accepted: StageAttempt = {
-            ...attempt,
-            status: 'succeeded',
-            finishedAt: now(),
-            outputArtifactIds: artifacts.map((artifact) => artifact.id),
+          inputs = await stage.inputs(environmentBase('attempt_probe'));
+        } catch (error) {
+          return failJob(jobId, null, stage, error);
+        }
+        const inputDigest = sha({ stage: stage.id, plan: plan.revision, inputs });
+        const reusable = attemptsNow
+          .filter(
+            (attempt) =>
+              attempt.stageId === stage.id &&
+              attempt.status === 'succeeded' &&
+              attempt.inputDigest === inputDigest,
+          )
+          .at(-1);
+        if (reusable) {
+          const result = await readResult(directory, reusable.id);
+          if (result) {
+            upstream[stage.id] = result;
+            completed++;
+            await commit(jobId, (record) => ({
+              status: { completedStages: completed },
+              events: [
+                event(record, reusable.id, {
+                  kind: 'stage-reused',
+                  stage: stage.id,
+                  attemptId: reusable.id,
+                }),
+              ],
+            }));
+            continue;
+          }
+        }
+        for (;;) {
+          const prior = (await repository.attempts(jobId)).filter(
+            (attempt) => attempt.stageId === stage.id,
+          );
+          const failures = prior.filter(
+            (attempt) =>
+              attempt.status === 'failed' &&
+              attempt.inputDigest === inputDigest &&
+              attempt.createdAt >= dispatch.availableAt,
+          ).length;
+          if (failures >= settings.policy.maxAttempts)
+            return failJob(
+              jobId,
+              null,
+              stage,
+              new StageFailure(
+                'ATTEMPTS_EXHAUSTED',
+                `${stage.id} failed ${failures} times; request a retry after fixing the cause.`,
+              ),
+            );
+          const attemptId = `attempt_${randomUUID().replaceAll('-', '')}`;
+          const attempt: StageAttempt = {
+            schemaVersion: 1,
+            id: attemptId,
+            createdAt: now(),
+            jobId,
+            jobRevision: (await repository.read(jobId))!.status.revision,
+            stageId: stage.id,
+            stageKind: stage.id,
+            attempt: Math.max(0, ...prior.map((item) => item.attempt)) + 1,
+            inputDigest,
+            status: 'running',
+            lease: {
+              workerId,
+              token: lease.token,
+              expiresAt: new Date(Date.parse(now()) + stageLeaseMs).toISOString(),
+            },
+            waitReason: null,
+            startedAt: now(),
+            finishedAt: null,
+            outputArtifactIds: [],
+            diagnostic: null,
           };
-          completed++;
           await commit(jobId, (record) => ({
-            status: { completedStages: completed },
-            attempts: [accepted],
-            artifacts,
-            fence: { attemptId, token: lease.token },
+            attempts: [attempt],
             events: [
               event(record, attemptId, {
-                kind: 'stage-succeeded',
+                kind: 'stage-started',
                 stage: stage.id,
-                artifacts: artifacts.length,
+                attempt: attempt.attempt,
               }),
             ],
           }));
-          faultPoint(`${stage.id}:after-accept`);
-          upstream[stage.id] = product.result;
-          break;
-        } catch (error) {
-          const reason = stopReason();
-          if (abort.aborted || reason) {
+          faultPoint(`${stage.id}:running`);
+          try {
+            const product = await stage.run(environmentBase(attemptId));
+            if (abort.aborted) throw abort.reason ?? new Error('ABORTED');
+            faultPoint(`${stage.id}:before-accept`);
+            const artifacts = await manifests(
+              workspace,
+              directory,
+              jobId,
+              attempt,
+              settingsDigest,
+              [...product.files, ...(await resultFile(directory, attemptId, product.result))],
+            );
+            const accepted: StageAttempt = {
+              ...attempt,
+              status: 'succeeded',
+              finishedAt: now(),
+              outputArtifactIds: artifacts.map((artifact) => artifact.id),
+            };
+            completed++;
             await commit(jobId, (record) => ({
-              attempts: [{ ...attempt, status: 'cancelled', finishedAt: now() }],
+              status: { completedStages: completed },
+              attempts: [accepted],
+              artifacts,
+              fence: { attemptId, token: lease.token },
+              events: [
+                event(record, attemptId, {
+                  kind: 'stage-succeeded',
+                  stage: stage.id,
+                  artifacts: artifacts.length,
+                }),
+              ],
+            }));
+            faultPoint(`${stage.id}:after-accept`);
+            upstream[stage.id] = product.result;
+            break;
+          } catch (error) {
+            if (error instanceof StageWait) {
+              await commit(jobId, (record) => ({
+                status: {
+                  lifecycle: 'waiting',
+                  waitReason: error.reason,
+                  delivery: 'needs-attention',
+                  completedStages: completed,
+                  totalStages: stages.length,
+                },
+                attempts: [
+                  {
+                    ...attempt,
+                    status: 'waiting',
+                    waitReason: error.reason,
+                    lease: null,
+                    finishedAt: now(),
+                  },
+                ],
+                events: [
+                  event(
+                    record,
+                    attemptId,
+                    {
+                      kind: 'waiting-for-input',
+                      stage: stage.id,
+                      message: error.message.slice(0, 1500),
+                    },
+                    'warning',
+                  ),
+                ],
+              }));
+              log(`waiting ${jobId} at ${stage.id}: ${error.message.slice(0, 200)}`);
+              return 'waiting';
+            }
+            if (error instanceof RepairRequested) {
+              const plan = error.plan as unknown as RepairPlan;
+              const invalidated = invalidateRepairAttempts({
+                plan,
+                attempts: await repository.attempts(jobId),
+                now: now(),
+              });
+              repairsUsed += 1;
+              await commit(jobId, (record) => ({
+                attempts: invalidated,
+                events: [
+                  event(
+                    record,
+                    attemptId,
+                    {
+                      kind: 'repair-round',
+                      round: repairsUsed,
+                      rerunStageIds: [...error.rerunStageIds],
+                      plan: error.plan,
+                    },
+                    'warning',
+                  ),
+                ],
+              }));
+              log(
+                `repair round ${repairsUsed} for ${jobId}: rerun ${error.rerunStageIds.join(', ')}`,
+              );
+              for (const key of Object.keys(upstream)) delete upstream[key];
+              completed = 0;
+              continue restart;
+            }
+            const reason = stopReason();
+            if (abort.aborted || reason) {
+              await commit(jobId, (record) => ({
+                attempts: [{ ...attempt, status: 'cancelled', finishedAt: now() }],
+                events: [
+                  event(
+                    record,
+                    attemptId,
+                    { kind: 'stage-cancelled', stage: stage.id, reason: reason ?? 'stopped' },
+                    'warning',
+                  ),
+                ],
+              })).catch(() => undefined);
+              return await stopped(jobId, reason);
+            }
+            const failure =
+              error instanceof StageFailure
+                ? error
+                : new StageFailure(
+                    'STAGE_FAILED',
+                    error instanceof Error ? error.message.slice(0, 1500) : 'Stage failed.',
+                    'transient',
+                  );
+            const retryable = failure.classification === 'transient';
+            await commit(jobId, (record) => ({
+              attempts: [
+                {
+                  ...attempt,
+                  status: 'failed',
+                  finishedAt: now(),
+                  diagnostic: {
+                    code: failure.code,
+                    message: failure.message.slice(0, 3900),
+                    classification: failure.classification,
+                    retryable,
+                  },
+                },
+              ],
               events: [
                 event(
                   record,
                   attemptId,
-                  { kind: 'stage-cancelled', stage: stage.id, reason: reason ?? 'stopped' },
-                  'warning',
+                  {
+                    kind: 'stage-failed',
+                    stage: stage.id,
+                    code: failure.code,
+                    message: failure.message.slice(0, 1500),
+                  },
+                  'error',
                 ),
               ],
-            })).catch(() => undefined);
-            return await stopped(jobId, reason);
+            }));
+            if (!retryable) return failJob(jobId, attemptId, stage, failure, true);
+            await sleep(500);
           }
-          const failure =
-            error instanceof StageFailure
-              ? error
-              : new StageFailure(
-                  'STAGE_FAILED',
-                  error instanceof Error ? error.message.slice(0, 1500) : 'Stage failed.',
-                  'transient',
-                );
-          const retryable = failure.classification === 'transient';
-          await commit(jobId, (record) => ({
-            attempts: [
-              {
-                ...attempt,
-                status: 'failed',
-                finishedAt: now(),
-                diagnostic: {
-                  code: failure.code,
-                  message: failure.message.slice(0, 3900),
-                  classification: failure.classification,
-                  retryable,
-                },
-              },
-            ],
-            events: [
-              event(
-                record,
-                attemptId,
-                {
-                  kind: 'stage-failed',
-                  stage: stage.id,
-                  code: failure.code,
-                  message: failure.message.slice(0, 1500),
-                },
-                'error',
-              ),
-            ],
-          }));
-          if (!retryable) return failJob(jobId, attemptId, stage, failure, true);
-          await sleep(500);
         }
       }
+      break;
     }
     const done = publish;
     await commit(jobId, (record) => ({

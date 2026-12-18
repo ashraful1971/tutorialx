@@ -568,6 +568,7 @@ export function createActionService(options: ActionServiceOptions) {
         {
           ...(input.contentRoot === undefined ? {} : { contentRoot: input.contentRoot }),
           ...(input.sourceRoots === undefined ? {} : { sourceRoots: input.sourceRoots }),
+          ...(input.policyCeiling === undefined ? {} : { policyCeiling: input.policyCeiling }),
         },
       );
       const opened = await open();
@@ -619,12 +620,16 @@ export function createActionService(options: ActionServiceOptions) {
               ],
             },
           ],
-          availableCapabilities: ['local-worker', 'hyperframes-render', 'technical-quality-gate'],
-          unavailableCapabilities: [
+          availableCapabilities: [
+            'local-worker',
+            'hyperframes-render',
+            'technical-quality-gate',
             'speech-synthesis',
             'browser-capture-in-worker',
             'fresh-reviewer-pack',
+            'delivery-package',
           ],
+          unavailableCapabilities: [],
           policy: configuration?.policyCeiling ?? null,
           limits: {
             maxRequestBytes: MAX_REQUEST_BYTES,

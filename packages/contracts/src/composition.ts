@@ -21,6 +21,7 @@ export const compositionPrimitiveSchema = z.enum([
   'focus',
   'diagram',
   'callout',
+  'cursor',
   'transition',
   'audio',
   'captions',
@@ -104,6 +105,15 @@ export const compositionNodeSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     ...nodeShape,
+    kind: z.literal('cursor'),
+    sourceNodeId: idSchema,
+    /** Where the pointer starts (null: appears at `to`) and where it rests, in source-frame units. */
+    from: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).nullable(),
+    to: z.strictObject({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }),
+    click: z.boolean(),
+  }),
+  z.strictObject({
+    ...nodeShape,
     kind: z.literal('transition'),
     fromSceneId: idSchema,
     toSceneId: idSchema,
@@ -136,7 +146,7 @@ export const trustedTemplateSchema = z.strictObject({
   digest: digestSchema,
   trusted: z.literal(true),
   source: z.strictObject({ kind: z.literal('builtin'), path: relativeArtifactPathSchema }),
-  supportedPrimitives: z.array(compositionPrimitiveSchema).min(1).max(11),
+  supportedPrimitives: z.array(compositionPrimitiveSchema).min(1).max(12),
   allowedFontFamilies: z.array(z.string().min(1).max(200)).max(100),
   maxNodes: positiveIntegerSchema.max(100_000),
 });

@@ -59,6 +59,7 @@ const allPrimitives = [
   'focus',
   'diagram',
   'callout',
+  'cursor',
   'transition',
   'audio',
   'captions',

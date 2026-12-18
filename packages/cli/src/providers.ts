@@ -4,13 +4,22 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   createEspeakSpeechProvider,
+  createGoogleSpeechProvider,
   createKokoroSpeechProvider,
+  createPlaywrightCaptureProvider,
+  createWhisperXAlignmentProvider,
   ESPEAK_PROVIDER_ID,
   ESPEAK_PROVIDER_VERSION,
   KOKORO_PROVIDER_ID,
   KOKORO_PROVIDER_VERSION,
 } from '@tutorialx/adapters';
-import type { JsonObject, ProviderSelection, VoiceProvider } from '@tutorialx/contracts';
+import type {
+  AlignmentProvider,
+  CaptureProvider,
+  JsonObject,
+  ProviderSelection,
+  VoiceProvider,
+} from '@tutorialx/contracts';
 import type { ProviderRegistration } from '@tutorialx/core';
 import { createPathDependencyProbe, type DoctorProvider } from './doctor.js';
 
@@ -178,4 +187,129 @@ export async function localSpeechCapabilities(
       dependencies: [{ id: 'kokoro-runtime', ready: kokoroReady, version: null }],
     },
   ];
+}
+
+export const GOOGLE_SPEECH_PROVIDER_ID = 'google-speech';
+export const GOOGLE_SPEECH_PROVIDER_VERSION = '1.0.0';
+
+/**
+ * A schema-valid selection for Google Cloud Text-to-Speech. No credential is stored in the selection:
+ * the worker reads a short-lived token from GOOGLE_SPEECH_ACCESS_TOKEN at run time. The price is
+ * account-specific, so it is explicit here (default: USD 16 per million characters).
+ */
+export function googleSpeechSelection(
+  options: {
+    languages?: string[];
+    sampleRateHertz?: number;
+    usdMicrosPerMillionCharacters?: number;
+    tonePitches?: Record<string, number>;
+  } = {},
+): ProviderSelection {
+  return {
+    id: GOOGLE_SPEECH_PROVIDER_ID,
+    version: GOOGLE_SPEECH_PROVIDER_VERSION,
+    config: {
+      languages: options.languages ?? ['en-US'],
+      sampleRateHertz: options.sampleRateHertz ?? 24_000,
+      tonePitches: options.tonePitches ?? {},
+      usdMicrosPerMillionCharacters: options.usdMicrosPerMillionCharacters ?? 16_000_000,
+    },
+    credentialRef: null,
+  };
+}
+
+/** Builds any supported voice provider from a job's selection; null when the id is unknown. */
+export function createVoiceProvider(
+  selection: ProviderSelection,
+  options: LocalSpeechCompositionOptions & {
+    accessToken?: () => Promise<string>;
+  },
+): VoiceProvider | null {
+  if (selection.id === GOOGLE_SPEECH_PROVIDER_ID)
+    return createGoogleSpeechProvider(selection.config, {
+      workspaceId: options.workspaceId,
+      settingsDigest: options.settingsDigest,
+      ...(options.accessToken
+        ? { accessToken: options.accessToken }
+        : process.env.GOOGLE_SPEECH_ACCESS_TOKEN
+          ? { accessToken: async () => process.env.GOOGLE_SPEECH_ACCESS_TOKEN! }
+          : {}),
+    });
+  return build(selection, options);
+}
+
+export interface AlignmentRuntimePaths {
+  whisperxPython: string;
+  whisperxWorker: string;
+}
+
+export function defaultAlignmentRuntimePaths(): AlignmentRuntimePaths {
+  const directory = fileURLToPath(new URL('../../../runtimes/speech/whisperx/', import.meta.url));
+  return {
+    whisperxPython: join(
+      directory,
+      '.venv',
+      process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
+    ),
+    whisperxWorker: join(directory, 'worker.py'),
+  };
+}
+
+/**
+ * The optional WhisperX bridge, or null when its locked runtime is not installed. A job selection
+ * wins; otherwise the bridge is used only as a fallback when it is already installed.
+ */
+export async function createAlignmentProvider(
+  selection: ProviderSelection | null,
+  context: { jobDirectory: string; language: string },
+  runtime: AlignmentRuntimePaths = defaultAlignmentRuntimePaths(),
+): Promise<AlignmentProvider | null> {
+  const exists = (path: string) =>
+    access(path, constants.R_OK).then(
+      () => true,
+      () => false,
+    );
+  if (!(await exists(runtime.whisperxPython)) || !(await exists(runtime.whisperxWorker)))
+    return null;
+  const config: JsonObject =
+    selection?.id === 'whisperx'
+      ? selection.config
+      : {
+          languages: [context.language],
+          model: 'base',
+          device: 'cpu',
+          computeType: 'int8',
+          maxDurationMs: 600_000,
+        };
+  return createWhisperXAlignmentProvider(config, {
+    audioRoot: context.jobDirectory,
+    pythonPath: runtime.whisperxPython,
+    workerPath: runtime.whisperxWorker,
+  });
+}
+
+/** Real adapters for the worker. Tests replace individual factories. */
+export function defaultWorkerProviders(
+  runtime: { speech?: LocalSpeechRuntimePaths; alignment?: AlignmentRuntimePaths } = {},
+): {
+  voice(
+    selection: ProviderSelection,
+    context: { workspaceId: string; settingsDigest: string },
+  ): VoiceProvider | null;
+  alignment(
+    selection: ProviderSelection | null,
+    context: { jobDirectory: string; language: string },
+  ): Promise<AlignmentProvider | null>;
+  capture(options: Parameters<typeof createPlaywrightCaptureProvider>[0]): CaptureProvider;
+} {
+  return {
+    voice: (selection, context) =>
+      createVoiceProvider(selection, {
+        ...context,
+        ...(runtime.speech ? { runtime: runtime.speech } : {}),
+      }),
+    alignment: (selection, context) =>
+      createAlignmentProvider(selection, context, runtime.alignment),
+    capture: (options) => createPlaywrightCaptureProvider(options),
+  };
 }

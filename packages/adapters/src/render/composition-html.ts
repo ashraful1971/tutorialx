@@ -40,8 +40,18 @@ function cropTransform(region: FocusRegion | null): string {
   return `transform:scale(${scale.toFixed(4)}) translate(${tx.toFixed(3)}%,${ty.toFixed(3)}%);`;
 }
 
-function element(node: CompositionNode, input: CompositionDocumentInput, track: number): string {
+/** Keyframes collected while rendering nodes; CSS animations restart at each clip's data-start. */
+type Keyframes = string[];
+const pct = (value: number) => `${(value * 100).toFixed(3)}%`;
+
+function element(
+  node: CompositionNode,
+  input: CompositionDocumentInput,
+  track: number,
+  keyframes: Keyframes,
+): string {
   const attributes = timed(node, track);
+  const clipSeconds = (node.range.endUs - node.range.startUs) / 1_000_000;
   const asset = (id: string) => {
     const path = input.assetPaths[id];
     if (!path) throw new Error('COMPOSITION_ASSET_PATH_MISSING');
@@ -77,9 +87,31 @@ function element(node: CompositionNode, input: CompositionDocumentInput, track: 
     return `<section class="clip diagram" ${attributes} style="${layer(node)}">${boxes}</section>`;
   }
   if (node.kind === 'callout')
-    return `<section class="clip callout" ${attributes} style="${layer(node)}"><span style="left:${node.region.x * 100}%;top:${node.region.y * 100}%">${escapeHtml(node.text)}</span></section>`;
-  // focus, transition, audio and captions carry no standalone visual in this renderer. Audio is
-  // mixed and muxed by FFmpeg, captions are exported from the accepted track, and cuts are literal.
+    return `<section class="clip callout" ${attributes} style="${layer(node)}animation:tx-fade-in 0.25s ease-out both"><span style="left:${node.region.x * 100}%;top:${node.region.y * 100}%">${escapeHtml(node.text)}</span></section>`;
+  if (node.kind === 'focus')
+    return `<i class="clip focus" ${attributes} style="${layer(node)}left:${pct(node.region.x)};top:${pct(node.region.y)};width:${pct(node.region.width)};height:${pct(node.region.height)};inset:auto;animation:tx-fade-in 0.2s ease-out both"></i>`;
+  if (node.kind === 'cursor') {
+    const name = `cursor_${keyframes.length}`;
+    const travel = Math.min(0.45, Math.max(0.05, clipSeconds * 0.6));
+    const start = node.from ?? node.to;
+    keyframes.push(
+      `@keyframes ${name}{from{left:${pct(start.x)};top:${pct(start.y)}}to{left:${pct(node.to.x)};top:${pct(node.to.y)}}}`,
+    );
+    const pointer = `<i class="clip cursor" ${attributes} style="${layer(node)}left:${pct(node.to.x)};top:${pct(node.to.y)};inset:auto;animation:${name} ${travel.toFixed(3)}s ease-in-out both"></i>`;
+    if (!node.click) return pointer;
+    const ripple = `<i id="${escapeHtml(node.id)}_click" class="clip ripple" data-start="${seconds(node.range.startUs)}" data-duration="${seconds(node.range.endUs - node.range.startUs)}" data-track-index="${track}" style="z-index:${node.layer + 1002};left:${pct(node.to.x)};top:${pct(node.to.y)};inset:auto;animation:tx-ripple 0.6s ease-out ${Math.min(travel, 0.45).toFixed(3)}s both"></i>`;
+    return `${pointer}${ripple}`;
+  }
+  if (node.kind === 'transition' && node.style !== 'cut' && node.durationUs > 0) {
+    const duration = Math.min(clipSeconds, node.durationUs / 1_000_000).toFixed(3);
+    const animation =
+      node.style === 'fade'
+        ? `tx-fade-out ${duration}s ease-in both`
+        : `tx-wipe ${duration}s ease-in-out both`;
+    return `<i class="clip transition ${node.style}" ${attributes} style="z-index:4000;animation:${animation}"></i>`;
+  }
+  // audio and captions carry no standalone visual in this renderer. Audio is mixed and muxed by
+  // FFmpeg, captions are exported from the accepted track, and cuts are literal.
   return '';
 }
 
@@ -91,8 +123,9 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
   const nodes = [...graph.nodes].sort(
     (a, b) => a.range.startUs - b.range.startUs || a.layer - b.layer || (a.id < b.id ? -1 : 1),
   );
+  const keyframes: Keyframes = [];
   const body = nodes
-    .map((node, index) => element(node, input, index % 8))
+    .map((node, index) => element(node, input, index % 8, keyframes))
     .filter(Boolean)
     .join('\n    ');
   const brand = theme.brandName
@@ -121,6 +154,16 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
       .diagram .node { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 14%; padding: 2.4% 2.6%; border: 4px solid ${primary}; border-radius: 18px; background: #ffffff; text-align: center; font-size: ${Math.round(graph.variant.height * 0.04)}px; }
       .diagram small { display: block; margin-top: 8px; color: #475467; font-size: 0.6em; }
       .callout span { position: absolute; padding: 10px 18px; border-radius: 12px; background: ${primary}; color: #ffffff; font-size: ${Math.round(graph.variant.height * 0.034)}px; }
+      .cursor { width: ${Math.round(graph.variant.height * 0.035)}px; height: ${Math.round(graph.variant.height * 0.035)}px; margin: 0; border-radius: 50%; background: #101828; border: 3px solid #ffffff; box-shadow: 0 2px 8px rgba(16,24,40,0.45); transform: translate(-50%, -50%); }
+      .ripple { width: ${Math.round(graph.variant.height * 0.08)}px; height: ${Math.round(graph.variant.height * 0.08)}px; border-radius: 50%; border: 4px solid ${primary}; transform: translate(-50%, -50%); }
+      .focus { border: 4px solid ${primary}; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(16,24,40,0.28); }
+      .transition { z-index: 4000; background: #f4f6fb; }
+      .transition.slide { background: ${primary}; }
+      @keyframes tx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes tx-fade-out { from { opacity: 1; } to { opacity: 0; } }
+      @keyframes tx-wipe { from { transform: translateX(0); } to { transform: translateX(100%); } }
+      @keyframes tx-ripple { from { opacity: 0.9; transform: translate(-50%, -50%) scale(0.3); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.4); } }
+      ${keyframes.join('\n      ')}
       .brand { inset: auto auto ${Math.round(graph.variant.height * 0.03)}px ${Math.round(graph.variant.width * 0.03)}px; width: auto; height: auto; padding: 6px 14px; border-radius: 10px; background: ${primary}; color: #ffffff; font-weight: 700; font-size: ${Math.round(graph.variant.height * 0.026)}px; }
     </style>
   </head>
