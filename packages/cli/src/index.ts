@@ -5,3 +5,4 @@ export * from './command.js';
 export * from './defaults.js';
 export * from './doctor.js';
 export * from './skill.js';
+export * from './worker/index.js';

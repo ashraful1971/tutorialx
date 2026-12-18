@@ -898,6 +898,8 @@ export function createActionService(options: ActionServiceOptions) {
   }
 
   return {
+    /** Trusted-worker access to the same persistence, settings, and approval evaluation. */
+    worker: { open, effective, authorization, events, job },
     async execute(value: unknown): Promise<ActionResponse> {
       let requestId = id('request');
       try {

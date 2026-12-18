@@ -1,11 +1,12 @@
 import { lstat, open, realpath, unlink } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
+  type CurrentDeliveryPointer,
   currentDeliveryPointerSchema,
-  type DeliveryPointerStore,
   idSchema,
   positiveIntegerSchema,
 } from '@tutorialx/contracts';
+import type { DeliveryCommitStore } from '@tutorialx/core';
 import { hasCode, managedDirectory } from '../../workspace/files.js';
 import { createLocalProjectionFiles } from '../../workspace/local-projections.js';
 import { syncDirectory } from './bytes.js';
@@ -17,7 +18,7 @@ export class DeliveryPointerConflict extends Error {
 export function createLocalDeliveryPointerStore(
   jobDirectory: string,
   jobId: string,
-): DeliveryPointerStore {
+): DeliveryCommitStore {
   idSchema.parse(jobId);
   const files = createLocalProjectionFiles(jobDirectory);
   return {
@@ -39,6 +40,26 @@ export function createLocalDeliveryPointerStore(
       }
       let released = false;
       return {
+        async read() {
+          if (released)
+            throw new DeliveryPointerConflict('Delivery pointer guard has been released.');
+          const current = await files.read('output/current.json');
+          return current ? (JSON.parse(current.content) as unknown) : null;
+        },
+        async commit(pointer: CurrentDeliveryPointer) {
+          if (released)
+            throw new DeliveryPointerConflict('Delivery pointer guard has been released.');
+          const next = currentDeliveryPointerSchema.parse(pointer);
+          if (next.jobId !== jobId)
+            throw new DeliveryPointerConflict('Delivery pointer belongs to another job.');
+          const current = await files.read('output/current.json');
+          await files.write(
+            'output/current.json',
+            current?.content ?? null,
+            `${JSON.stringify(next, null, 2)}\n`,
+          );
+          await syncDirectory(directory);
+        },
         async invalidate(expectedRevision, nextRevision) {
           if (released)
             throw new DeliveryPointerConflict('Delivery pointer guard has been released.');

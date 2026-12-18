@@ -79,7 +79,7 @@ describe.skipIf(!php)('WordPress public capture flow', () => {
       allowedOrigins: [fixture.origin],
       allowedMutationTargets: [`${fixture.origin}/wp-admin/options-general.php`],
       settingsDigest: 'a'.repeat(64),
-      ffprobePath: '/opt/homebrew/bin/ffprobe',
+      ffprobePath: process.env.TUTORIALX_TEST_FFPROBE ?? 'ffprobe',
       assertionTimeoutMs: 1_500,
       typingDelayMs: 10,
     });

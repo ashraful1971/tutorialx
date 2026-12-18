@@ -496,12 +496,15 @@ export function createPlaywrightCaptureProvider(
     return lease;
   }
 
+  /** An explicit option wins; TUTORIALX_CHROMIUM lets operators point at a preinstalled browser. */
+  const executablePath = options.executablePath ?? (process.env.TUTORIALX_CHROMIUM || undefined);
+
   async function readiness(): Promise<ProviderReadiness> {
     const diagnostics: Diagnostic[] = [];
     try {
       const playwright = await loadPlaywright();
       const executable =
-        options.executablePath ?? (await browserType(playwright, options.browser)).executablePath();
+        executablePath ?? (await browserType(playwright, options.browser)).executablePath();
       await stat(executable);
     } catch {
       diagnostics.push(
@@ -533,7 +536,7 @@ export function createPlaywrightCaptureProvider(
     const type = await browserType(playwright, options.browser);
     const browser = await type.launch({
       headless: options.headless ?? true,
-      ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+      ...(executablePath ? { executablePath } : {}),
     });
     try {
       const browserContext = await browser.newContext({

@@ -13,6 +13,8 @@ export interface VariantExportRequest {
   captions: CaptionTrack | null;
   settings: VideoSettings['captions'];
   thumbnail: boolean;
+  /** Output frame height; scales caption size so settings are pixels of the final frame. */
+  frameHeight?: number;
 }
 
 export interface VariantExportFile {
@@ -86,6 +88,22 @@ function escapedSubtitlePath(path: string) {
   return path.replaceAll('\\', '/').replace(/([:'\[\],])/g, '\\$1');
 }
 
+/** ASS colours are &HAABBGGRR with inverted alpha; settings use #RRGGBB[AA]. */
+function assColor(value: string): string {
+  const red = value.slice(1, 3);
+  const green = value.slice(3, 5);
+  const blue = value.slice(5, 7);
+  const alpha = value.length === 9 ? 255 - Number.parseInt(value.slice(7, 9), 16) : 0;
+  return `&H${alpha.toString(16).padStart(2, '0')}${blue}${green}${red}`.toUpperCase();
+}
+
+function assStyle(style: VideoSettings['captions']['style'], frameHeight: number | undefined) {
+  // libass scales against a 288-line reference frame unless told otherwise.
+  const size = Math.max(6, Math.round((style.fontSize * 288) / (frameHeight ?? 288)));
+  const alignment = style.position === 'top' ? 8 : style.position === 'center' ? 5 : 2;
+  return `FontName=${style.fontFamily.replaceAll(/[^A-Za-z0-9 _-]/g, '')},FontSize=${size},PrimaryColour=${assColor(style.color)},BackColour=${assColor(style.backgroundColor)},BorderStyle=3,Outline=1,Shadow=0,Alignment=${alignment},MarginV=${Math.round(size * 0.9)}`;
+}
+
 export function createVariantExporter(
   options: { ffmpegPath?: string; runner?: VariantExportRunner } = {},
 ) {
@@ -107,7 +125,7 @@ export function createVariantExporter(
         await writeFile(burnSrt, serializeSrt(request.captions!), { mode: 0o600, flag: 'wx' });
         const partial = join(request.outputDirectory, `.${context.attemptId}.video.partial.mp4`);
         const style = request.settings.style;
-        const forceStyle = `FontName=${style.fontFamily},FontSize=${style.fontSize},PrimaryColour=&H${style.color.slice(1)},OutlineColour=&H${style.backgroundColor.slice(1)}`;
+        const forceStyle = assStyle(style, request.frameHeight);
         const result = await processRunner.run(
           options.ffmpegPath ?? 'ffmpeg',
           [
