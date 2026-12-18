@@ -13,6 +13,7 @@ export * from './planning/brief.js';
 export * from './planning/preflight.js';
 export * from './planning/script.js';
 export * from './planning/validation.js';
+export * from './portability/bundle.js';
 export * from './production/assets.js';
 export * from './production/captions.js';
 export * from './production/composition.js';

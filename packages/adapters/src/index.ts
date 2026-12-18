@@ -15,6 +15,7 @@ export * from './speech/google.js';
 export * from './speech/supplied.js';
 export * from './speech/timing.js';
 export * from './storage/local/artifact-staging.js';
+export * from './storage/local/bundle.js';
 export * from './storage/local/delivery-pointer.js';
 export * from './system/fingerprint.js';
 export * from './system/operation-runtime.js';
