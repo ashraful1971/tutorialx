@@ -11,6 +11,7 @@ export * from './jobs/artifact-acceptance.js';
 export * from './jobs/invalidation.js';
 export * from './jobs/lineage.js';
 export * from './jobs/operations.js';
+export * from './jobs/reconcile.js';
 export * from './jobs/recovery.js';
 export * from './jobs/redaction.js';
 export * from './jobs/workflow.js';
