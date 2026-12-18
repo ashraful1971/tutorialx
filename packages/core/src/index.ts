@@ -1,4 +1,7 @@
 export type { ContractVersion } from '@tutorialx/contracts';
+export * from './agents/profiles.js';
+export * from './agents/role-run.js';
+export * from './agents/role-scopes.js';
 export * from './delivery/current.js';
 export * from './delivery/package.js';
 export * from './jobs/artifact-acceptance.js';

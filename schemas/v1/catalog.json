@@ -570,6 +570,473 @@
         }
       }
     },
+    "AgentCapabilityProbe": {
+      "$id": "urn:tutorialx:schema:1:AgentCapabilityProbe",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+        },
+        "probedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "reachable": {
+          "type": "boolean"
+        },
+        "effective": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "contextTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "structuredOutput": {
+                  "type": "boolean"
+                },
+                "toolCalls": {
+                  "type": "boolean"
+                },
+                "reviewerGrade": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "contextTokens",
+                "structuredOutput",
+                "toolCalls",
+                "reviewerGrade",
+                "vision"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diagnostics": {
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z][A-Z0-9_]{0,99}$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4000
+              },
+              "classification": {
+                "type": "string",
+                "enum": [
+                  "transient",
+                  "permanent",
+                  "policy",
+                  "uncertain"
+                ]
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "classification",
+              "retryable"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "profileId",
+        "probedAt",
+        "reachable",
+        "effective",
+        "diagnostics"
+      ],
+      "additionalProperties": false
+    },
+    "AgentRoleAssessment": {
+      "$id": "urn:tutorialx:schema:1:AgentRoleAssessment",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": [
+            "researcher",
+            "writer-director",
+            "reviewer",
+            "repair"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "needs-attention"
+          ]
+        },
+        "reasons": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        }
+      },
+      "required": [
+        "role",
+        "status",
+        "reasons"
+      ],
+      "additionalProperties": false
+    },
+    "AgentRunnerProfile": {
+      "$id": "urn:tutorialx:schema:1:AgentRunnerProfile",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "modelId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxInputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 4000000
+                },
+                "maxOutputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000
+                },
+                "maxToolCalls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "maxSchemaCorrections": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "deadlineMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 86400000
+                }
+              },
+              "required": [
+                "maxInputTokens",
+                "maxOutputTokens",
+                "maxToolCalls",
+                "maxSchemaCorrections",
+                "deadlineMs"
+              ],
+              "additionalProperties": false
+            },
+            "declared": {
+              "type": "object",
+              "properties": {
+                "contextTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "structuredOutput": {
+                  "type": "boolean"
+                },
+                "toolCalls": {
+                  "type": "boolean"
+                },
+                "reviewerGrade": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "contextTokens",
+                "structuredOutput",
+                "toolCalls",
+                "reviewerGrade",
+                "vision"
+              ],
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "hosted-gateway"
+            },
+            "gatewayUrl": {
+              "type": "string",
+              "format": "uri"
+            },
+            "credentialRef": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            }
+          },
+          "required": [
+            "id",
+            "modelId",
+            "limits",
+            "declared",
+            "kind",
+            "gatewayUrl",
+            "credentialRef"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "modelId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxInputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 4000000
+                },
+                "maxOutputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000
+                },
+                "maxToolCalls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "maxSchemaCorrections": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "deadlineMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 86400000
+                }
+              },
+              "required": [
+                "maxInputTokens",
+                "maxOutputTokens",
+                "maxToolCalls",
+                "maxSchemaCorrections",
+                "deadlineMs"
+              ],
+              "additionalProperties": false
+            },
+            "declared": {
+              "type": "object",
+              "properties": {
+                "contextTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "structuredOutput": {
+                  "type": "boolean"
+                },
+                "toolCalls": {
+                  "type": "boolean"
+                },
+                "reviewerGrade": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "contextTokens",
+                "structuredOutput",
+                "toolCalls",
+                "reviewerGrade",
+                "vision"
+              ],
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "direct-provider"
+            },
+            "provider": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "credentialRef": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            }
+          },
+          "required": [
+            "id",
+            "modelId",
+            "limits",
+            "declared",
+            "kind",
+            "provider",
+            "endpoint",
+            "credentialRef"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+            },
+            "modelId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "limits": {
+              "type": "object",
+              "properties": {
+                "maxInputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 4000000
+                },
+                "maxOutputTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000
+                },
+                "maxToolCalls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                },
+                "maxSchemaCorrections": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 5
+                },
+                "deadlineMs": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 86400000
+                }
+              },
+              "required": [
+                "maxInputTokens",
+                "maxOutputTokens",
+                "maxToolCalls",
+                "maxSchemaCorrections",
+                "deadlineMs"
+              ],
+              "additionalProperties": false
+            },
+            "declared": {
+              "type": "object",
+              "properties": {
+                "contextTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "structuredOutput": {
+                  "type": "boolean"
+                },
+                "toolCalls": {
+                  "type": "boolean"
+                },
+                "reviewerGrade": {
+                  "type": "boolean"
+                },
+                "vision": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "contextTokens",
+                "structuredOutput",
+                "toolCalls",
+                "reviewerGrade",
+                "vision"
+              ],
+              "additionalProperties": false
+            },
+            "kind": {
+              "type": "string",
+              "const": "local-model"
+            },
+            "endpoint": {
+              "type": "string",
+              "format": "uri"
+            },
+            "allowedHosts": {
+              "default": [],
+              "maxItems": 20,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              }
+            }
+          },
+          "required": [
+            "id",
+            "modelId",
+            "limits",
+            "declared",
+            "kind",
+            "endpoint"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
     "AgentTaskResult": {
       "$id": "urn:tutorialx:schema:1:AgentTaskResult",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

@@ -5,6 +5,11 @@ import {
   actionResponseSchema,
   paginationSchema,
 } from './actions.js';
+import {
+  agentRunnerProfileSchema,
+  capabilityProbeResultSchema,
+  roleAssessmentSchema,
+} from './agent-runner.js';
 import { approvalRecordSchema } from './approval.js';
 import { artifactLineageSchema, stagedArtifactSchema } from './artifact-staging.js';
 import { artifactManifestSchema } from './artifacts.js';
@@ -136,6 +141,9 @@ export const PUBLIC_SCHEMAS = {
   ActionDescriptor: actionDescriptorSchema,
   ActionRequest: actionRequestSchema,
   ActionResponse: actionResponseSchema,
+  AgentRunnerProfile: agentRunnerProfileSchema,
+  AgentCapabilityProbe: capabilityProbeResultSchema,
+  AgentRoleAssessment: roleAssessmentSchema,
   AgentTaskResult: agentTaskResultSchema,
   AlignmentResult: alignmentResultSchema,
   ApprovalRecord: approvalRecordSchema,
