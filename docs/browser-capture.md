@@ -25,3 +25,16 @@ Use normalized `maskRegions` for known sensitive rectangles. Masks are installed
 A successful capture closes the isolated browser context, waits for the recording to finalize, and probes the saved video with FFprobe. The result contains the measured video manifest, per-step screenshot manifests, verified time ranges, focus regions, and presentation metadata for cursor/click/checkpoint alignment. Failed assertions retain a failure screenshot but do not return a successful capture result.
 
 Capture supports browser surfaces only. It does not provide a desktop-app adapter, bypass access controls, discover mutation authorization, guarantee third-party UI stability, or make an irreversible/uncertain mutation safe to replay. Long recordings need renewable fixture leases in the worker layer; this adapter's capture must finish within the authorized attempt deadline. Final cropping, zoom, cursor rendering, and mask verification belong to composition and quality stages rather than being inferred from raw browser footage.
+
+## Capture inside the worker
+
+The local worker runs this adapter as its `capture` stage for every plan scene with a `browser` visual
+(see [full video](full-video.md#recording-a-browser-flow)). It records at 1280x720, normalizes the
+recording to constant-frame-rate H.264, keeps verified evidence screenshots, resets fixtures named by
+`setupRecipeId` through `.tutorialx/capture-recipes.json` (loopback reset URL, token read from the named
+environment variable), and holds the fixture through the workspace resource coordinator. The timeline
+then draws a cursor, a focus ring, step callouts, and scene transitions over the recording in the
+HyperFrames composition. Verified by `tests/worker/capture.test.ts` (demo app, fake renderer) and
+`examples/full-video/capture-demo.mjs` (real Chromium and HyperFrames). The WordPress plugin fixture
+under `tests/fixtures/wordpress-plugin` is served with `php -S` and driven through the same scene
+format; `tests/capture/wordpress-capture.test.ts` covers the adapter and its reset path.

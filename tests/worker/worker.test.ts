@@ -5,7 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { canonicalJson, type JsonObject } from '@tutorialx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createActionService, runWorker } from '../../packages/cli/src/index.js';
+import {
+  createActionService,
+  LOCAL_REVIEWER_ID,
+  runLocalReviewer,
+  runWorker,
+} from '../../packages/cli/src/index.js';
 
 const fakeRenderer = resolve('tests/fixtures/fake-hyperframes.mjs');
 const hasFfmpeg = spawnSync('ffmpeg', ['-version']).status === 0;
@@ -216,7 +221,7 @@ const worker = (directory: string, signal?: AbortSignal) =>
   runWorker({ projectDirectory: directory, leaseMs: 1500 }, 'once', signal);
 
 describe.skipIf(!hasFfmpeg)('local worker', () => {
-  it('executes an approved job to a checked candidate, then publishes on export', async () => {
+  it('executes an approved job to a reviewed candidate, then publishes an immutable package on export', async () => {
     env();
     const { directory, jobId, request, status, attempts } = await setup();
     await request('job.run', 'run');
@@ -225,8 +230,8 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
     expect(await status()).toMatchObject({
       lifecycle: 'waiting',
       delivery: 'needs-attention',
-      completedStages: 5,
-      totalStages: 5,
+      completedStages: 6,
+      totalStages: 6,
     });
     expect((await attempts()).map((item) => `${item.stageId}:${item.status}`)).toEqual([
       'ingest:succeeded',
@@ -234,26 +239,46 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
       'render:succeeded',
       'finalize:succeeded',
       'quality:succeeded',
+      'review:succeeded',
     ]);
+    // Export without an independent review waits instead of publishing.
+    await request('job.export', 'export-early');
+    expect((await worker(directory)).handled).toEqual([
+      { jobId, request: 'export', outcome: 'waiting' },
+    ]);
+    expect(await status()).toMatchObject({ lifecycle: 'waiting', waitReason: 'input' });
+    const reviews = await runLocalReviewer({ projectDirectory: directory, jobId });
+    expect(reviews).toMatchObject([{ variantId: 'landscape', outcome: 'pass' }]);
     await request('job.export', 'export');
     const second = await worker(directory);
     expect(second.handled).toEqual([{ jobId, request: 'export', outcome: 'finished' }]);
-    expect(await status()).toMatchObject({
-      lifecycle: 'finished',
-      delivery: 'ready',
-      completedStages: 6,
-    });
+    expect(await status()).toMatchObject({ lifecycle: 'finished', delivery: 'ready' });
     // Unaffected completed stages were reused rather than repeated.
     const list = await attempts();
-    for (const stage of ['ingest', 'timeline', 'render', 'finalize', 'quality'])
+    for (const stage of ['ingest', 'timeline', 'render', 'finalize', 'quality', 'review'])
       expect(list.filter((item) => item.stageId === stage)).toHaveLength(1);
     const root = spawnSync('bash', ['-c', `ls -d ${directory}/*/jobs/${jobId}-*`], {
       encoding: 'utf8',
     }).stdout.trim();
-    const current = JSON.parse(await readFile(join(root, 'output', 'current.json'), 'utf8')) as {
-      variants: { landscape: { files: { role: string; path: string }[] } };
+    const pointer = JSON.parse(await readFile(join(root, 'output', 'current.json'), 'utf8')) as {
+      status: string;
+      manifestIds: string[];
     };
-    const video = current.variants.landscape.files.find((file) => file.role === 'video')!;
+    expect(pointer.status).toBe('ready');
+    const packageDirectory = join(root, 'output', 'landscape', pointer.manifestIds[0]!);
+    const manifest = JSON.parse(
+      await readFile(join(packageDirectory, 'manifest.json'), 'utf8'),
+    ) as { files: { role: string; path: string }[]; reviewResultIds: string[] };
+    expect(manifest.files.map((file) => file.role).sort()).toEqual([
+      'attribution',
+      'quality-report',
+      'thumbnail',
+      'video',
+    ]);
+    const quality = JSON.parse(await readFile(join(packageDirectory, 'quality.json'), 'utf8')) as {
+      editorial: { reviews: { reviewerId: string }[] };
+    };
+    expect(quality.editorial.reviews[0]!.reviewerId).toBe(LOCAL_REVIEWER_ID);
     const probe = spawnSync(
       'ffprobe',
       [
@@ -263,12 +288,12 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
         'stream=codec_name,width,height',
         '-of',
         'csv=p=0',
-        join(root, 'output', video.path),
+        join(packageDirectory, 'video.mp4'),
       ],
       { encoding: 'utf8' },
     );
     expect(probe.stdout).toContain('h264,640,360');
-  }, 120_000);
+  }, 180_000);
 
   it('fails the job when the technical quality gate rejects the render and never delivers', async () => {
     env({ FAKE_RENDER_COLOR: 'black' });

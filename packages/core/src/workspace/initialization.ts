@@ -1,4 +1,5 @@
 import {
+  type ExecutionPolicy,
   type JobBrief,
   type JobCreation,
   jobBriefSchema,
@@ -15,7 +16,11 @@ export interface WorkspaceIdentity {
 export async function initializeWorkspace(
   layout: WorkspaceLayout,
   identity: WorkspaceIdentity,
-  options: { contentRoot?: string; sourceRoots?: string[] } = {},
+  options: {
+    contentRoot?: string;
+    sourceRoots?: string[];
+    policyCeiling?: { [K in keyof ExecutionPolicy]?: ExecutionPolicy[K] | undefined };
+  } = {},
 ) {
   const existing = await layout.readConfiguration();
   if (existing && options.contentRoot !== undefined && options.contentRoot !== existing.contentRoot)
@@ -50,6 +55,9 @@ export async function initializeWorkspace(
         allowedOrigins: [],
         mutationTargets: [],
         requiredReviewModalities: ['text', 'image', 'audio'],
+        ...Object.fromEntries(
+          Object.entries(options.policyCeiling ?? {}).filter(([, value]) => value !== undefined),
+        ),
       },
     });
   const result = await layout.initialize(configuration);

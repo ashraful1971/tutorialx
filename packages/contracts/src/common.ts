@@ -4,6 +4,8 @@ export const CONTRACT_VERSION = 1 as const;
 export type ContractVersion = typeof CONTRACT_VERSION;
 export const idSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,127}$/);
 export const digestSchema = z.string().regex(/^[a-f0-9]{64}$/);
+/** http(s) URL; unlike z.httpUrl this accepts loopback hosts so local fixtures (demo app, WordPress) can be captured. The execution policy still gates origins. */
+export const browserUrlSchema = z.url({ protocol: /^https?$/ });
 export const timestampSchema = z.iso.datetime();
 export const nonnegativeIntegerSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 export const microsecondsSchema = nonnegativeIntegerSchema;

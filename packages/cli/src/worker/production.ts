@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { extname, join, relative, resolve, sep } from 'node:path';
 import {
   analyzeFinalMedia,
   createMediaFinalizer,
@@ -11,86 +10,50 @@ import {
 import {
   type CaptionCue,
   type CaptionTrack,
-  type CompositionGraph,
   type CompositionNode,
   canonicalJson,
   captionTrackSchema,
   compositionGraphSchema,
   type JsonObject,
-  type MediaMetadata,
   type PlanRevision,
-  type SourceManifest,
   type Timeline,
   timelineSchema,
-  type VideoSettings,
 } from '@tutorialx/contracts';
-import { createNarrationQualityProfile, evaluateTechnicalQuality } from '@tutorialx/core';
+import { evaluateTechnicalQuality } from '@tutorialx/core';
+import { captureStage } from './capture.js';
+import { captureNodes, layoutFor, transitionNode } from './overlays.js';
 import { runProcess } from './process.js';
+import { deliverStage, qualityProfileFor, reviewStage } from './review.js';
+import { speechStage } from './speech.js';
+import {
+  type CaptureResult,
+  type FinalizeResult,
+  fileDigest,
+  type IngestResult,
+  json,
+  type ProducedFile,
+  type RenderResult,
+  rel,
+  type SceneTiming,
+  type StageDefinition,
+  type StageEnvironment,
+  StageFailure,
+  sha256,
+  sourceFile,
+  type TimelineResult,
+} from './stage-kit.js';
 
-/** Raised for deterministic, operator-actionable failures; the engine classifies them. */
-export class StageFailure extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly classification: 'transient' | 'permanent' | 'policy' = 'permanent',
-  ) {
-    super(message);
-  }
-}
-
-export interface ToolPaths {
-  ffmpeg: string;
-  ffprobe: string;
-  hyperframes: { executable: string; prefixArgs: readonly string[] };
-}
-
-export interface StageEnvironment {
-  jobId: string;
-  jobDirectory: string;
-  projectDirectory: string;
-  plan: PlanRevision;
-  settings: VideoSettings;
-  settingsDigest: string;
-  sources: readonly SourceManifest[];
-  signal: AbortSignal;
-  attemptId: string;
-  tools: ToolPaths;
-  now(): string;
-  /** Results of upstream stages in this drive, by stage id. */
-  upstream: Readonly<Record<string, JsonObject>>;
-  /** Whether this request authorizes delivery publication. */
-  publish: boolean;
-}
-
-export interface ProducedFile {
-  id: string;
-  path: string;
-  kind: 'video' | 'audio' | 'image' | 'text' | 'json' | 'html' | 'subtitles' | 'archive';
-  mimeType: string;
-  media: MediaMetadata | null;
-}
-
-export interface StageProduct {
-  files: ProducedFile[];
-  result: JsonObject;
-}
-
-export interface StageDefinition {
-  id: string;
-  /** Material inputs; unchanged inputs let a completed stage be reused without repeating it. */
-  inputs(environment: StageEnvironment): Promise<JsonObject>;
-  run(environment: StageEnvironment): Promise<StageProduct>;
-}
-
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
-export async function fileDigest(path: string): Promise<string> {
-  return sha256(await readFile(path));
-}
-const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as JsonObject;
+export {
+  fileDigest,
+  type ProducedFile,
+  type StageDefinition,
+  type StageEnvironment,
+  StageFailure,
+  type ToolPaths,
+} from './stage-kit.js';
 
 const SCENE_STEP_US = 100_000;
 const NARRATION_TAIL_US = 150_000;
-const MIN_SCENE_US = 1_500_000;
 
 interface NarrationManifest {
   segments: {
@@ -134,98 +97,13 @@ const narrationManifestSchema = {
   },
 };
 
-interface AssetResult {
-  artifactId: string;
-  path: string;
-  kind: 'image' | 'video';
-  media: MediaMetadata;
-}
-interface NarrationResult {
-  artifactId: string;
-  path: string;
-  durationUs: number;
-  words: { text: string; startUs: number; endUs: number }[] | null;
-}
-interface IngestResult {
-  assets: Record<string, AssetResult>;
-  narration: Record<string, NarrationResult>;
-}
-interface SceneTiming {
-  sceneId: string;
-  startUs: number;
-  endUs: number;
-}
-interface TimelineResult {
-  scenes: SceneTiming[];
-  durationUs: number;
-  captionTrack: CaptionTrack | null;
-  variants: Record<string, { timeline: Timeline; graph: CompositionGraph }>;
-}
-interface RenderResult {
-  videos: Record<string, { path: string; durationUs: number }>;
-}
-interface FinalizeResult {
-  variants: Record<
-    string,
-    { video: string; files: Record<string, string>; loudnessLufs: number | null }
-  >;
-}
-
-function sourceFile(environment: StageEnvironment, assetId: string): string {
-  // An asset id is a source id, or the unique file stem of a registered file/media source so plans can
-  // use stable names (for example `intro_image` for intro_image.png) chosen before sources exist.
-  const stem = (path: string) =>
-    basename(path, extname(path))
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]+/g, '_')
-      .replace(/^[^a-z]+/, '');
-  const byId = environment.sources.find((candidate) => candidate.id === assetId);
-  const byStem = environment.sources.filter(
-    (candidate) =>
-      (candidate.input.kind === 'file' || candidate.input.kind === 'media') &&
-      stem(candidate.input.path) === assetId,
-  );
-  if (!byId && byStem.length > 1)
-    throw new StageFailure(
-      'ASSET_SOURCE_AMBIGUOUS',
-      `Several registered sources are named ${assetId}.`,
-    );
-  const source = byId ?? byStem[0];
-  if (!source)
-    throw new StageFailure(
-      'ASSET_SOURCE_MISSING',
-      `Plan references asset ${assetId}, which is not a registered source of this job.`,
-    );
-  if (source.input.kind !== 'file' && source.input.kind !== 'media')
-    throw new StageFailure(
-      'ASSET_SOURCE_UNSUPPORTED',
-      `Source ${assetId} is not a file or media source.`,
-    );
-  const path = resolve(environment.projectDirectory, source.input.path);
-  const inside = relative(resolve(environment.projectDirectory), path);
-  if (inside.startsWith('..') || inside.startsWith(sep))
-    throw new StageFailure(
-      'ASSET_SOURCE_OUTSIDE_PROJECT',
-      `Source ${assetId} escapes the project.`,
-    );
-  return path;
-}
-
-function rel(environment: StageEnvironment, absolute: string): string {
-  return relative(environment.jobDirectory, absolute).split(sep).join('/');
-}
-
 function neededAssets(environment: StageEnvironment) {
-  const visual = new Map<string, 'image' | 'video'>();
+  const visual = new Map<string, 'image' | 'video' | 'audio'>();
+  const music = environment.settings.audio.music;
+  if (music.enabled) visual.set(music.assetId, 'audio');
   for (const scene of environment.plan.scenes) {
     const kind = scene.visual.kind;
     if (kind === 'image' || kind === 'video') visual.set(scene.visual.assetId, kind);
-    else if (kind === 'browser')
-      throw new StageFailure(
-        'CAPTURE_UNAVAILABLE',
-        `Scene ${scene.id} needs browser capture; this build renders asset, text, and diagram scenes only.`,
-        'policy',
-      );
     else if (kind === 'custom')
       throw new StageFailure(
         'CUSTOM_VISUAL_UNSUPPORTED',
@@ -239,12 +117,12 @@ function neededAssets(environment: StageEnvironment) {
 function narrationSource(environment: StageEnvironment): string | null {
   const voice = environment.settings.voice;
   if (voice.mode === 'none') return null;
-  if (voice.mode === 'synthesize')
-    throw new StageFailure(
-      'VOICE_SYNTHESIS_UNAVAILABLE',
-      'Narration synthesis needs a configured speech provider; supply narration audio with voice.mode "supplied".',
-      'policy',
-    );
+  if (voice.mode === 'synthesize') {
+    const produced = environment.upstream.speech as { manifest?: string } | undefined;
+    if (!produced?.manifest)
+      throw new StageFailure('VOICE_SYNTHESIS_MISSING', 'The speech stage produced no narration.');
+    return join(environment.jobDirectory, produced.manifest);
+  }
   return sourceFile(environment, voice.assetId);
 }
 
@@ -282,13 +160,31 @@ const ingest: StageDefinition = {
       });
       if (kind === 'video' && media.videoCodec === null)
         throw new StageFailure('ASSET_KIND_MISMATCH', `Asset ${assetId} has no video stream.`);
+      if (kind === 'audio' && (media.audioCodec === null || !media.durationUs))
+        throw new StageFailure('ASSET_KIND_MISMATCH', `Music ${assetId} has no audio stream.`);
       const artifactId = `asset_${assetId}_${environment.attemptId.slice(-12)}`;
       result.assets[assetId] = { artifactId, path: rel(environment, target), kind, media };
+      const extension = extname(target).toLowerCase();
       files.push({
         id: artifactId,
         path: target,
         kind,
-        mimeType: kind === 'image' ? 'image/png' : 'video/mp4',
+        mimeType:
+          kind === 'audio'
+            ? ({
+                '.wav': 'audio/wav',
+                '.mp3': 'audio/mpeg',
+                '.m4a': 'audio/mp4',
+                '.ogg': 'audio/ogg',
+                '.flac': 'audio/flac',
+              }[extension] ?? 'audio/mpeg')
+            : kind === 'image'
+              ? extension === '.jpg' || extension === '.jpeg'
+                ? 'image/jpeg'
+                : extension === '.webp'
+                  ? 'image/webp'
+                  : 'image/png'
+              : 'video/mp4',
         media,
       });
     }
@@ -403,6 +299,7 @@ function sceneNodes(
   scene: PlanRevision['scenes'][number],
   timing: SceneTiming,
   ingestResult: IngestResult,
+  variant: { width: number; height: number },
 ): CompositionNode[] {
   const base = {
     sceneId: scene.id,
@@ -455,7 +352,19 @@ function sceneNodes(
         edges: visual.edges,
       },
     ];
-  void environment;
+  if (visual.kind === 'browser') {
+    const capture = (environment.upstream.capture as unknown as CaptureResult | undefined)?.scenes[
+      scene.id
+    ];
+    if (!capture)
+      throw new StageFailure('CAPTURE_MISSING', `Scene ${scene.id} has no recorded capture.`);
+    return captureNodes({
+      scene,
+      timing,
+      capture,
+      layout: layoutFor(variant, capture, visual.focus),
+    });
+  }
   throw new StageFailure(
     'VISUAL_UNSUPPORTED',
     `Scene ${scene.id} visual is unsupported.`,
@@ -469,10 +378,15 @@ const timelineStage: StageDefinition = {
     return json({
       plan: sha256(canonicalJson(json(environment.plan))),
       ingest: sha256(canonicalJson(environment.upstream.ingest ?? {})),
+      capture: sha256(canonicalJson(environment.upstream.capture ?? {})),
+      audio: json(environment.settings.audio),
     });
   },
   async run(environment) {
     const ingestResult = environment.upstream.ingest as unknown as IngestResult;
+    const captureResult = (environment.upstream.capture ?? {
+      scenes: {},
+    }) as unknown as CaptureResult;
     const settings = environment.settings;
     const scenes: SceneTiming[] = [];
     let cursor = 0;
@@ -480,8 +394,17 @@ const timelineStage: StageDefinition = {
       const narration = ingestResult.narration[scene.id];
       const visual = scene.visual;
       let duration = scene.estimatedDurationUs;
-      if (narration) duration = Math.max(MIN_SCENE_US, narration.durationUs + NARRATION_TAIL_US);
+      if (narration) duration = narration.durationUs + NARRATION_TAIL_US;
       else if (visual.kind === 'video') duration = visual.durationUs;
+      if (visual.kind === 'browser') {
+        const recorded = captureResult.scenes[scene.id];
+        if (!recorded)
+          throw new StageFailure('CAPTURE_MISSING', `Scene ${scene.id} has no recorded capture.`);
+        duration = Math.max(
+          narration ? duration : 0,
+          recorded.durationUs + (narration ? 0 : 500_000),
+        );
+      }
       duration = Math.max(SCENE_STEP_US, Math.ceil(duration / SCENE_STEP_US) * SCENE_STEP_US);
       scenes.push({ sceneId: scene.id, startUs: cursor, endUs: cursor + duration });
       cursor += duration;
@@ -518,11 +441,15 @@ const timelineStage: StageDefinition = {
         const timing = scenes[index]!;
         const range = { startUs: timing.startUs, endUs: timing.endUs };
         const visual = scene.visual;
+        const recorded = visual.kind === 'browser' ? captureResult.scenes[scene.id] : undefined;
         const artifactId =
           visual.kind === 'image' || visual.kind === 'video'
             ? ingestResult.assets[visual.assetId]!.artifactId
-            : `generated_${scene.id}`;
-        if (visual.kind === 'image' || visual.kind === 'video') assetIds.add(artifactId);
+            : recorded
+              ? recorded.assetId
+              : `generated_${scene.id}`;
+        if (visual.kind === 'image' || visual.kind === 'video' || recorded)
+          assetIds.add(artifactId);
         clips.push({
           id: `clip_visual_${scene.id}`,
           sceneId: scene.id,
@@ -533,13 +460,38 @@ const timelineStage: StageDefinition = {
           playbackRate: 1,
           gainDb: 0,
         });
-        if (visual.kind !== 'video')
+        if (recorded) {
+          // A screen recording legitimately rests between actions (page load, reading the result),
+          // and its stills are not reliably aligned with action timestamps. The capture stage already
+          // verified every expected assertion, so frozen-frame detection is waived for the scene;
+          // blank-frame and silence checks still apply.
+          intervals.push({
+            sceneId: scene.id,
+            kind: 'hold',
+            range,
+            reason: 'Screen recording rests between verified actions.',
+          });
+        } else if (visual.kind !== 'video')
           intervals.push({
             sceneId: scene.id,
             kind: 'hold',
             range,
             reason: 'Static scene shown while narration plays.',
           });
+        if (settings.audio.music.enabled) {
+          const music = ingestResult.assets[settings.audio.music.assetId];
+          if (music)
+            clips.push({
+              id: `clip_music_${scene.id}`,
+              sceneId: scene.id,
+              artifactId: music.artifactId,
+              track: 'music',
+              range,
+              sourceStartUs: timing.startUs % Math.max(1, music.media.durationUs ?? 1),
+              playbackRate: 1,
+              gainDb: settings.audio.music.gainDb,
+            });
+        }
         const narration = ingestResult.narration[scene.id];
         if (narration) {
           clips.push({
@@ -559,7 +511,12 @@ const timelineStage: StageDefinition = {
             range,
             reason: 'Scene has no narration segment.',
           });
-        nodes.push(...sceneNodes(environment, scene, timing, ingestResult));
+        nodes.push(...sceneNodes(environment, scene, timing, ingestResult, variant));
+        const incoming =
+          index > 0
+            ? transitionNode({ previous: environment.plan.scenes[index - 1]!, scene, timing })
+            : null;
+        if (incoming) nodes.push(incoming);
       }
       const timeline = timelineSchema.parse({
         schemaVersion: 1,
@@ -643,6 +600,7 @@ const renderStage: StageDefinition = {
     return json({
       timeline: sha256(canonicalJson(environment.upstream.timeline ?? {})),
       ingest: sha256(canonicalJson(environment.upstream.ingest ?? {})),
+      capture: sha256(canonicalJson(environment.upstream.capture ?? {})),
       renderer: 'hyperframes@0.9.70',
       renderConfig: json(environment.settings.providers.renderer.config),
     });
@@ -650,6 +608,9 @@ const renderStage: StageDefinition = {
   async run(environment) {
     const ingestResult = environment.upstream.ingest as unknown as IngestResult;
     const timelineResult = environment.upstream.timeline as unknown as TimelineResult;
+    const captureResult = (environment.upstream.capture ?? {
+      scenes: {},
+    }) as unknown as CaptureResult;
     const result: RenderResult = { videos: {} };
     const files: ProducedFile[] = [];
     for (const variant of environment.settings.variants) {
@@ -668,6 +629,45 @@ const renderStage: StageDefinition = {
         const target = `assets/${asset.artifactId}${extname(asset.path)}`;
         await copyFile(join(environment.jobDirectory, asset.path), join(directory, target));
         assetPaths[asset.artifactId] = target;
+      }
+      for (const [sceneId, recorded] of Object.entries(captureResult.scenes)) {
+        if (!graph.assetIds.includes(recorded.assetId)) continue;
+        const timing = timelineResult.scenes.find((candidate) => candidate.sceneId === sceneId)!;
+        const wanted = (timing.endUs - timing.startUs) / 1_000_000;
+        const padding = Math.max(0, wanted - recorded.durationUs / 1_000_000) + 0.2;
+        const target = `assets/${recorded.assetId}.mp4`;
+        // Hold the last frame so a recording shorter than its narration never goes blank.
+        const padded = await runProcess(
+          environment.tools.ffmpeg,
+          [
+            '-hide_banner',
+            '-nostdin',
+            '-y',
+            '-i',
+            join(environment.jobDirectory, recorded.path),
+            '-an',
+            '-vf',
+            `tpad=stop_mode=clone:stop_duration=${padding.toFixed(3)},fps=30`,
+            '-t',
+            wanted.toFixed(3),
+            '-c:v',
+            'libx264',
+            '-preset',
+            'veryfast',
+            '-crf',
+            '18',
+            '-pix_fmt',
+            'yuv420p',
+            join(directory, target),
+          ],
+          { signal: environment.signal },
+        );
+        if (padded.exitCode !== 0)
+          throw new StageFailure(
+            'CAPTURE_STAGING_FAILED',
+            `Could not stage the recording of ${sceneId}: ${padded.stderr.slice(-500)}`,
+          );
+        assetPaths[recorded.assetId] = target;
       }
       await writeCompositionProject(directory, {
         graph,
@@ -742,6 +742,8 @@ const finalizeStage: StageDefinition = {
       render: sha256(canonicalJson(environment.upstream.render ?? {})),
       timeline: sha256(canonicalJson(environment.upstream.timeline ?? {})),
       captions: json(environment.settings.captions),
+      audio: json(environment.settings.audio),
+      ingest: sha256(canonicalJson(environment.upstream.ingest ?? {})),
     });
   },
   async run(environment) {
@@ -795,6 +797,48 @@ const finalizeStage: StageDefinition = {
           `Narration mixing failed: ${run.stderr.slice(-800)}`,
         );
     }
+    const musicSetting = environment.settings.audio.music;
+    const musicAsset = musicSetting.enabled ? ingestResult.assets[musicSetting.assetId] : undefined;
+    if (musicSetting.enabled && musicAsset) {
+      // Loop the bed to the video length, then duck it under narration when ducking is on.
+      const seconds = (timelineResult.durationUs / 1_000_000).toFixed(6);
+      const mixed = join(directory, 'final-mix.wav');
+      const bed = `[${audioPath ? 1 : 0}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${musicSetting.gainDb}dB,atrim=0:${seconds},asetpts=PTS-STARTPTS`;
+      const graph = !audioPath
+        ? `${bed}[out]`
+        : environment.settings.audio.ducking
+          ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voice][key];${bed}[bed];[bed][key]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=500[ducked];[voice][ducked]amix=inputs=2:normalize=0:duration=longest[out]`
+          : `[0:a]aresample=48000,aformat=channel_layouts=stereo[voice];${bed}[bed];[voice][bed]amix=inputs=2:normalize=0:duration=longest[out]`;
+      const mixRun = await runProcess(
+        environment.tools.ffmpeg,
+        [
+          '-hide_banner',
+          '-nostdin',
+          '-y',
+          ...(audioPath ? ['-i', audioPath] : []),
+          '-stream_loop',
+          '-1',
+          '-i',
+          join(environment.jobDirectory, musicAsset.path),
+          '-filter_complex',
+          graph,
+          '-map',
+          '[out]',
+          '-t',
+          seconds,
+          '-c:a',
+          'pcm_s16le',
+          mixed,
+        ],
+        { signal: environment.signal },
+      );
+      if (mixRun.exitCode !== 0)
+        throw new StageFailure(
+          'AUDIO_MIX_FAILED',
+          `Music mixing failed: ${mixRun.stderr.slice(-800)}`,
+        );
+      audioPath = mixed;
+    }
     for (const variant of environment.settings.variants) {
       const variantDirectory = join(directory, variant.id);
       await mkdir(variantDirectory, { recursive: true });
@@ -836,7 +880,12 @@ const finalizeStage: StageDefinition = {
           signal: environment.signal,
         },
       );
-      const record: FinalizeResult['variants'][string] = { video: '', files: {}, loudnessLufs };
+      const record: FinalizeResult['variants'][string] = {
+        video: '',
+        files: {},
+        artifactIds: {},
+        loudnessLufs,
+      };
       for (const file of exported) {
         const relativePath = rel(environment, file.path);
         if (file.role === 'video') record.video = relativePath;
@@ -848,6 +897,8 @@ const finalizeStage: StageDefinition = {
                 signal: environment.signal,
               })
             : null;
+        record.artifactIds![file.role] =
+          `final_${variant.id}_${file.role}_${environment.attemptId}`;
         files.push({
           id: `final_${variant.id}_${file.role}_${environment.attemptId}`,
           path: file.path,
@@ -879,11 +930,7 @@ const qualityStage: StageDefinition = {
     const finalized = environment.upstream.finalize as unknown as FinalizeResult;
     const reports: Record<string, JsonObject> = {};
     const failures: string[] = [];
-    const profile = createNarrationQualityProfile({
-      id: environment.settings.qualityProfileId,
-      createdAt: environment.now(),
-      channels: 2,
-    });
+    const profile = qualityProfileFor(environment);
     for (const variant of environment.settings.variants) {
       const path = join(environment.jobDirectory, finalized.variants[variant.id]!.video);
       const observation = await analyzeFinalMedia(path, profile, {
@@ -904,7 +951,12 @@ const qualityStage: StageDefinition = {
         },
         observation,
       });
-      reports[variant.id] = json({ passed: report.passed, checks: report.checks, observation });
+      reports[variant.id] = json({
+        passed: report.passed,
+        checks: report.checks,
+        findings: report.findings,
+        observation,
+      });
       for (const finding of report.findings)
         failures.push(`${variant.id}: ${finding.code} ${finding.message}`);
     }
@@ -932,72 +984,14 @@ const qualityStage: StageDefinition = {
   },
 };
 
-const deliverStage: StageDefinition = {
-  id: 'deliver',
-  async inputs(environment) {
-    return json({
-      finalize: sha256(canonicalJson(environment.upstream.finalize ?? {})),
-      quality: sha256(canonicalJson(environment.upstream.quality ?? {})),
-      published: environment.publish,
-    });
-  },
-  async run(environment) {
-    const finalized = environment.upstream.finalize as unknown as FinalizeResult;
-    const quality = environment.upstream.quality as unknown as {
-      reports: Record<string, JsonObject>;
-    };
-    const output = join(environment.jobDirectory, 'output');
-    const delivered: Record<string, JsonObject> = {};
-    for (const variant of environment.settings.variants) {
-      const source = finalized.variants[variant.id]!;
-      const directory = join(output, variant.id);
-      await mkdir(directory, { recursive: true });
-      const entries: JsonObject[] = [];
-      const copy = async (role: string, relativePath: string) => {
-        const from = join(environment.jobDirectory, relativePath);
-        const to = join(directory, basename(relativePath));
-        await copyFile(from, to);
-        entries.push({
-          role,
-          path: `${variant.id}/${basename(relativePath)}`,
-          sha256: await fileDigest(to),
-          sizeBytes: (await stat(to)).size,
-        });
-      };
-      await copy('video', source.video);
-      for (const [role, path] of Object.entries(source.files)) await copy(role, path);
-      const manifest = {
-        schemaVersion: 1,
-        jobId: environment.jobId,
-        planRevision: environment.plan.revision,
-        variantId: variant.id,
-        createdAt: environment.now(),
-        files: entries,
-        technicalQuality: quality.reports[variant.id],
-        review: {
-          basis: 'operator-export',
-          note: 'Technical checks passed automatically; the operator requested publication with job.export.',
-        },
-      };
-      await writeFile(join(directory, 'delivery.json'), JSON.stringify(manifest, null, 2));
-      delivered[variant.id] = json({ directory: `output/${variant.id}`, files: entries });
-    }
-    const current = {
-      schemaVersion: 1,
-      jobId: environment.jobId,
-      planRevision: environment.plan.revision,
-      variants: delivered,
-    };
-    await writeFile(join(output, 'current.json'), JSON.stringify(current, null, 2));
-    return { files: [], result: json(current) };
-  },
-};
-
 export const PRODUCTION_STAGES: readonly StageDefinition[] = [
+  captureStage,
+  speechStage,
   ingest,
   timelineStage,
   renderStage,
   finalizeStage,
   qualityStage,
+  reviewStage,
   deliverStage,
 ];

@@ -6,7 +6,16 @@
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { act, attempts, createDemoJob, status, useWorkspace, worker, workspace } from './lib.mjs';
+import {
+  act,
+  attempts,
+  createDemoJob,
+  review,
+  status,
+  useWorkspace,
+  worker,
+  workspace,
+} from './lib.mjs';
 
 const [drill, directory] = process.argv.slice(2);
 useWorkspace(directory);
@@ -36,7 +45,8 @@ if (drill === 'recover') {
   };
   worker(['--lease-ms', '2000']);
   const checked = status(jobId);
-  act('job.export', { jobId }, checked.revision, 'export');
+  await review(jobId);
+  act('job.export', { jobId }, status(jobId).revision, 'export');
   worker(['--lease-ms', '2000']);
   console.log(
     JSON.stringify(

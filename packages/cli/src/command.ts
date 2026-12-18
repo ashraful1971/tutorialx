@@ -9,6 +9,7 @@ import {
 } from '@tutorialx/contracts';
 import { createActionService, MAX_REQUEST_BYTES } from './actions.js';
 import { createMcpServer } from './mcp.js';
+import { createVideo, finishVideo, type VideoVoice } from './video.js';
 import { runWorker } from './worker/engine.js';
 
 export interface CommandIO {
@@ -16,6 +17,23 @@ export interface CommandIO {
   stderr(text: string): void;
   stdin: AsyncIterable<Uint8Array | string>;
 }
+const VIDEO_FLAGS = [
+  '--topic',
+  '--materials',
+  '--voice',
+  '--voice-id',
+  '--language',
+  '--kokoro-model-dir',
+  '--budget-usd',
+  '--plan',
+  '--capture-script',
+  '--music',
+  '--aspect',
+  '--reviewer',
+  '--title',
+  '--audience',
+  '--job',
+];
 const help = `TutorialX foundation commands\n\n\
 tutorialx init [--input FILE] [--json]\n\
 tutorialx capabilities [--json]\n\
@@ -26,6 +44,11 @@ tutorialx source create|inspect|list --input FILE [--json]\n\
 tutorialx action --input REQUEST.json [--json]\n\
 tutorialx mcp serve [--workspace DIRECTORY] [--role ROLE]   (optional stdio MCP server)\n\n\
 tutorialx worker run [--once|--watch] [--lease-ms N] [--stage-lease-ms N] [--workspace DIR]\n\n\
+tutorialx video create --topic TEXT --materials PATH[,PATH...] [--voice espeak-ng|kokoro|google]\n\
+    [--workspace DIR] [--title T] [--audience A] [--plan FILE] [--capture-script FILE] [--music FILE]\n\
+    [--aspect landscape|portrait|both] [--reviewer local|external] [--voice-id ID] [--language TAG]\n\
+    [--kokoro-model-dir DIR] [--budget-usd N]   (materials + topic -> checked MP4 package)\n\
+tutorialx video finish --job JOB_ID [--workspace DIR]   (after an external review)\n\n\
 Use --input - for bounded JSON stdin, --workspace DIRECTORY to select a workspace,\n\
 --expected-revision NUMBER and --idempotency-key SHA256 for mutations.\n\
 All commands are noninteractive. JSON mode writes exactly one response to stdout.\n`;
@@ -126,6 +149,7 @@ export async function runCommand(
           '--request-id',
           '--lease-ms',
           '--stage-lease-ms',
+          ...VIDEO_FLAGS,
         ].includes(argument)
       )
         throw new Error(`Unknown option ${argument.slice(0, 100)}.`);
@@ -166,6 +190,62 @@ export async function runCommand(
         process.off('SIGINT', interrupt);
         process.off('SIGTERM', interrupt);
       }
+    }
+    if (words[0] === 'video') {
+      const log = (line: string) => io.stderr(`${line}\n`);
+      if (words[1] === 'finish') {
+        const jobId = flags.get('--job');
+        if (!jobId) throw new Error('Pass --job JOB_ID.');
+        const summary = await finishVideo({ workspace: projectDirectory, jobId, log });
+        io.stdout(`${JSON.stringify({ apiVersion: 1, status: 'ok', data: summary })}\n`);
+        return summary.handled.some((item) => item.outcome === 'failed') ? 1 : 0;
+      }
+      if (words[1] !== 'create' || words.length !== 2)
+        throw new Error('Use: tutorialx video create --topic TEXT --materials PATH.');
+      const topic = flags.get('--topic');
+      if (!topic) throw new Error('Pass --topic TEXT.');
+      const voice = flags.get('--voice') ?? 'espeak-ng';
+      if (!['espeak-ng', 'kokoro', 'google'].includes(voice))
+        throw new Error('--voice must be espeak-ng, kokoro, or google.');
+      const aspect = flags.get('--aspect') ?? 'landscape';
+      if (!['landscape', 'portrait', 'both'].includes(aspect))
+        throw new Error('--aspect must be landscape, portrait, or both.');
+      const reviewer = flags.get('--reviewer') ?? 'local';
+      if (!['local', 'external'].includes(reviewer))
+        throw new Error('--reviewer must be local or external.');
+      const optional = <K extends string, V = string>(
+        key: K,
+        flag: string,
+        map: (value: string) => V = (value) => value as unknown as V,
+      ) => (flags.has(flag) ? { [key]: map(flags.get(flag)!) } : {});
+      const result = await createVideo({
+        workspace: projectDirectory,
+        topic,
+        materials: (flags.get('--materials') ?? '')
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
+          .map((item) => resolve(cwd, item)),
+        voice: voice as VideoVoice,
+        aspect: aspect as 'landscape' | 'portrait' | 'both',
+        reviewer: reviewer as 'local' | 'external',
+        log,
+        ...optional('title', '--title'),
+        ...optional('audience', '--audience'),
+        ...optional('voiceId', '--voice-id'),
+        ...optional('language', '--language'),
+        ...optional('kokoroModelDir', '--kokoro-model-dir', (value) => resolve(cwd, value)),
+        ...optional('budgetUsd', '--budget-usd', Number),
+        ...optional('planFile', '--plan', (value) => resolve(cwd, value)),
+        ...optional('captureScript', '--capture-script', (value) => resolve(cwd, value)),
+        ...optional('music', '--music', (value) => resolve(cwd, value)),
+      });
+      io.stdout(
+        jsonMode
+          ? `${JSON.stringify({ apiVersion: 1, status: 'ok', data: result })}\n`
+          : `${result.message}\n${result.packages.map((item) => `  ${item.variantId}: ${item.video}`).join('\n')}${result.packages.length ? '\n' : ''}Job ${result.jobId}\nWorkspace ${result.workspace}\n`,
+      );
+      return result.status === 'finished' || result.status === 'review-needed' ? 0 : 1;
     }
     const service = createActionService({
       projectDirectory,

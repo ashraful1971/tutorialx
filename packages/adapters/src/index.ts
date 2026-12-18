@@ -17,6 +17,7 @@ export * from './skills/local-installation.js';
 export * from './speech/espeak.js';
 export * from './speech/google.js';
 export * from './speech/kokoro.js';
+export { audibleRangeUs, proportionalWords } from './speech/local-common.js';
 export * from './speech/supplied.js';
 export * from './speech/timing.js';
 export * from './storage/local/artifact-staging.js';
