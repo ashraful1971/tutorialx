@@ -105,9 +105,9 @@ Milestones: M1 = groups 1-5; M2 = groups 6-11; M3 = groups 12-13; M4 = groups 14
 ## 12. M3: Persistent local worker and recovery proof
 
 - [ ] 12.1 Implement the local outbox dispatcher, persistent worker, renewable leases/fencing, and child-process media execution; verify approved work continues after the CLI disconnects and heavy rendering does not prevent heartbeats.
-- [ ] 12.2 Implement reconciliation for interrupted attempts, operation receipts, stale locks, and orphan artifacts; verify crash-before/after artifact commit and expired-worker completion cannot accept partial or conflicting results.
-- [ ] 12.3 Implement explicit uncertain-outcome recovery, bounded transient/rate-limit retries, and budget reservations across attempts; verify a simulated timeout-after-paid-submission does not cause an automatic untracked duplicate charge.
-- [ ] 12.4 Implement cancellation and restart behavior across capture, synthesis, rendering, and queued stages; verify cancelled jobs dispatch no downstream production and retained artifacts can be reused only after resume authorization.
+- [x] 12.2 Implement reconciliation for interrupted attempts, operation receipts, stale locks, and orphan artifacts; verify crash-before/after artifact commit and expired-worker completion cannot accept partial or conflicting results.
+- [x] 12.3 Implement explicit uncertain-outcome recovery, bounded transient/rate-limit retries, and budget reservations across attempts; verify a simulated timeout-after-paid-submission does not cause an automatic untracked duplicate charge.
+- [x] 12.4 Implement cancellation and restart behavior across capture, synthesis, rendering, and queued stages; verify cancelled jobs dispatch no downstream production and retained artifacts can be reused only after resume authorization.
 - [ ] 12.5 Add a recovery guide and failure-injection fixtures; verify a recorded end-to-end interrupted render resumes without repeating unaffected synthesis/capture and reports its accepted attempt lineage.
 
 ## 13. M3: Provider replacement and portable workspaces
