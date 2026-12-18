@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cursorSchema } from './actions.js';
+import { BATCH_ACTION_SCHEMAS } from './batch-run.js';
 import { idSchema, positiveIntegerSchema, recordShape } from './common.js';
 import { doctorInputSchema } from './doctor.js';
 import { INSPECTION_ACTION_SCHEMAS } from './inspection.js';
@@ -95,6 +96,7 @@ export const planReviseInputSchema = z.strictObject({ jobId: idSchema, plan: pla
 export const FOUNDATION_ACTION_SCHEMAS = {
   ...INSPECTION_ACTION_SCHEMAS,
   ...SKILL_ACTION_SCHEMAS,
+  ...BATCH_ACTION_SCHEMAS,
   'workspace.init': workspaceInitInputSchema,
   'job.create': jobCreationSchema,
   'job.inspect': jobInspectInputSchema,

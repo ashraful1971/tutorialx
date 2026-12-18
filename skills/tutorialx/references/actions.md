@@ -6,6 +6,11 @@ Generated from version 1 action schemas and public descriptors. Run `node script
 | --- | --- | --- | --- | --- |
 | `artifact.list` | `jobId` | No | No | Transport scope |
 | `artifact.read` | `jobId`, `artifactId` | No | No | Transport scope |
+| `batch.cancel` | `batchId` | No | Yes | operator |
+| `batch.create` | `batchId`, `source`, `budgetUsdMicros` | No | Yes | Transport scope |
+| `batch.list` | None | No | No | Transport scope |
+| `batch.run` | `batchId` | No | Yes | operator |
+| `batch.show` | `batchId` | No | No | Transport scope |
 | `capabilities` | None | No | No | Transport scope |
 | `doctor` | `settings` | No | No | Transport scope |
 | `events` | `jobId` | No | No | Transport scope |
@@ -33,6 +38,8 @@ Generated from version 1 action schemas and public descriptors. Run `node script
 | `source.create` | `jobId`, `source` | Yes | Yes | Transport scope |
 | `source.inspect` | `jobId`, `sourceId` | No | No | Transport scope |
 | `source.list` | `jobId` | No | No | Transport scope |
+| `worker.advertise` | `worker` | No | Yes | Transport scope |
+| `worker.list` | None | No | No | Transport scope |
 | `workspace.init` | None | No | No | Transport scope |
 
 Call `tutorialx schema job.submit --json` for an action input or `tutorialx schema PlanRevision --json` for a public record. Send the complete envelope with `tutorialx action --input request.json --json`:
