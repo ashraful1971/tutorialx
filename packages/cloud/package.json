@@ -27,7 +27,8 @@
     "@aws-sdk/client-s3": "3.1191.0",
     "@tutorialx/contracts": "workspace:^",
     "@tutorialx/core": "workspace:^",
-    "bullmq": "6.7.15"
+    "bullmq": "6.7.15",
+    "ioredis": "6.2.0"
   },
   "scripts": {
     "build": "tsc --build",
