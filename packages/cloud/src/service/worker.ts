@@ -6,7 +6,12 @@ import type {
   StageAttempt,
 } from '@tutorialx/contracts';
 import type { BullmqDispatchQueue } from '../queue/bullmq.js';
-import { type DeliveryOutcome, reconcileDispatch, runDeliveryLoop } from '../queue/dispatch.js';
+import {
+  type DeliveryOutcome,
+  type ReconciliationReport,
+  reconcileDispatch,
+  runDeliveryLoop,
+} from '../queue/dispatch.js';
 
 export interface WorkerRuntime {
   start(): void;
@@ -37,6 +42,8 @@ export function createWorkerRuntime(options: {
   context(): OperationContext;
   now(): string;
   relayIntervalMs?: number;
+  /** Called with each reconciliation report, e.g. to run the explicit interrupted-attempt recovery. */
+  onReconcile?(report: ReconciliationReport): Promise<void>;
   /** Unhealthy when no relay pass succeeded for this long. */
   staleAfterMs?: number;
 }): WorkerRuntime {
@@ -79,6 +86,7 @@ export function createWorkerRuntime(options: {
               });
               state.staleLeases = report.staleLeases.length;
               state.lastRelayAt = options.now();
+              await options.onReconcile?.(report);
               if (report.failed.length === 0) lastRelayOk = Date.now();
             } catch {
               state.errors += 1;

@@ -28,14 +28,14 @@
     "@tutorialx/contracts": "workspace:^",
     "@tutorialx/core": "workspace:^",
     "bullmq": "6.7.15",
-    "ioredis": "6.2.0"
+    "ioredis": "6.2.0",
+    "pg": "8.23.1"
   },
   "scripts": {
     "build": "tsc --build",
     "typecheck": "tsc --build --pretty false"
   },
   "devDependencies": {
-    "@types/pg": "8.23.1",
-    "pg": "8.23.1"
+    "@types/pg": "8.23.1"
   }
 }

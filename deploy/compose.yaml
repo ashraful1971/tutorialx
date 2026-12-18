@@ -1,0 +1,89 @@
+# Self-hosted TutorialX cloud example: metadata (PostgreSQL), queue (Redis), objects (MinIO),
+# the control/worker service, and an optional runner profile. Replace the infrastructure
+# services with managed endpoints in production. Secrets are mounted files, never literals.
+name: tutorialx
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tutorialx
+      POSTGRES_DB: tutorialx
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tutorialx -d tutorialx"]
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    # Append-only persistence so queued references survive a Redis restart.
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$(cat /run/secrets/redis_password)\""]
+    secrets: [redis_password]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+  minio:
+    image: minio/minio:latest   # pin a dated release tag or digest in real deployments
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/secrets/s3_access_key
+      MINIO_ROOT_PASSWORD_FILE: /run/secrets/s3_secret_key
+    secrets: [s3_access_key, s3_secret_key]
+    volumes: [objects:/data]
+  tutorialx:
+    image: ${TUTORIALX_IMAGE:-tutorialx-cloud:0.1.0}
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      TUTORIALX_WORKSPACE_ID: workspace_main
+      TUTORIALX_POSTGRES_URL_FILE: /run/secrets/postgres_url
+      TUTORIALX_REDIS_URL_FILE: /run/secrets/redis_url
+      TUTORIALX_S3_BUCKET: tutorialx
+      TUTORIALX_S3_ENDPOINT: http://minio:9000
+      TUTORIALX_S3_ACCESS_KEY_ID_FILE: /run/secrets/s3_access_key
+      TUTORIALX_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/s3_secret_key
+      TUTORIALX_GRANTS_FILE: /run/secrets/grants
+      # Mount your stage-executor module and set TUTORIALX_STAGE_EXECUTOR to run stages.
+    secrets: [postgres_url, redis_url, s3_access_key, s3_secret_key, grants]
+    expose: ["8080"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [work:/var/lib/tutorialx/work]
+  # TLS terminates here. Only this service publishes a port.
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on: [tutorialx]
+  # Optional: a stage-runner with rendering tools. Build it from your own render image.
+  runner:
+    profiles: ["runner"]
+    image: ${TUTORIALX_RUNNER_IMAGE:-tutorialx-runner:local}
+    restart: unless-stopped
+    environment:
+      TUTORIALX_WORKSPACE_ID: workspace_main
+      TUTORIALX_POSTGRES_URL_FILE: /run/secrets/postgres_url
+      TUTORIALX_REDIS_URL_FILE: /run/secrets/redis_url
+    secrets: [postgres_url, redis_url]
+volumes: { pgdata: {}, redisdata: {}, objects: {}, work: {}, caddy: {} }
+secrets:
+  postgres_password: { file: ./secrets/postgres_password }
+  postgres_url: { file: ./secrets/postgres_url }
+  redis_password: { file: ./secrets/redis_password }
+  redis_url: { file: ./secrets/redis_url }
+  s3_access_key: { file: ./secrets/s3_access_key }
+  s3_secret_key: { file: ./secrets/s3_secret_key }
+  grants: { file: ./secrets/grants.json }
