@@ -171,7 +171,9 @@ describe.skipIf(!daemon)('container isolation against a real Docker daemon', () 
     ).rejects.toMatchObject({ code: 'DEADLINE_EXCEEDED' });
     await expect(
       provider.execute(
-        t.request(['sh', '-c', 'x=$(head -c 200000000 /dev/zero | tr "\\0" a); echo ${#x}'], { memoryMiB: 32 }),
+        t.request(['sh', '-c', 'x=$(head -c 200000000 /dev/zero | tr "\\0" a); echo ${#x}'], {
+          memoryMiB: 32,
+        }),
         t.context,
       ),
     ).rejects.toMatchObject({ code: 'RESOURCE_EXHAUSTED' });
