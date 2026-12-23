@@ -33,6 +33,13 @@ const VIDEO_FLAGS = [
   '--title',
   '--audience',
   '--job',
+  '--writer',
+  '--tone',
+  '--url',
+  '--goal',
+  '--target-seconds',
+  '--brand-color',
+  '--brand-name',
 ];
 const help = `TutorialX foundation commands\n\n\
 tutorialx init [--input FILE] [--json]\n\
@@ -44,10 +51,13 @@ tutorialx source create|inspect|list --input FILE [--json]\n\
 tutorialx action --input REQUEST.json [--json]\n\
 tutorialx mcp serve [--workspace DIRECTORY] [--role ROLE]   (optional stdio MCP server)\n\n\
 tutorialx worker run [--once|--watch] [--lease-ms N] [--stage-lease-ms N] [--workspace DIR]\n\n\
-tutorialx video create --topic TEXT --materials PATH[,PATH...] [--voice espeak-ng|kokoro|google]\n\
-    [--workspace DIR] [--title T] [--audience A] [--plan FILE] [--capture-script FILE] [--music FILE]\n\
-    [--aspect landscape|portrait|both] [--reviewer local|external] [--voice-id ID] [--language TAG]\n\
-    [--kokoro-model-dir DIR] [--budget-usd N]   (materials + topic -> checked MP4 package)\n\
+tutorialx video create --topic TEXT [--materials PATH[,PATH...]] [--voice espeak-ng|kokoro|google]\n\
+    [--workspace DIR] [--title T] [--audience A] [--tone friendly|professional|technical|energetic]\n\
+    [--writer auto|offline|anthropic|claude-cli|command:PROGRAM ARGS] [--no-editorial-review]\n\
+    [--url URL [--goal TEXT] [--capture-interactions]] [--target-seconds N] [--plan FILE] [--capture-script FILE]\n\
+    [--music FILE|auto] [--aspect auto|landscape|portrait|both] [--reviewer local|external]\n\
+    [--brand-color #RRGGBB] [--brand-name NAME] [--voice-id ID] [--language TAG]\n\
+    [--kokoro-model-dir DIR] [--budget-usd N]   (topic, materials, or a URL -> checked MP4 package)\n\
 tutorialx video finish --job JOB_ID [--workspace DIR]   (after an external review)\n\n\
 Use --input - for bounded JSON stdin, --workspace DIRECTORY to select a workspace,\n\
 --expected-revision NUMBER and --idempotency-key SHA256 for mutations.\n\
@@ -132,7 +142,9 @@ export async function runCommand(
     for (let index = 0; index < argv.length; index++) {
       const argument = argv[index]!;
       if (['--json', '--non-interactive', '--help', '-h'].includes(argument)) continue;
-      if (['--once', '--watch'].includes(argument)) {
+      if (
+        ['--once', '--watch', '--no-editorial-review', '--capture-interactions'].includes(argument)
+      ) {
         flags.set(argument, 'true');
         continue;
       }
@@ -204,12 +216,12 @@ export async function runCommand(
         throw new Error('Use: tutorialx video create --topic TEXT --materials PATH.');
       const topic = flags.get('--topic');
       if (!topic) throw new Error('Pass --topic TEXT.');
-      const voice = flags.get('--voice') ?? 'espeak-ng';
-      if (!['espeak-ng', 'kokoro', 'google'].includes(voice))
+      const voice = flags.get('--voice');
+      if (voice !== undefined && !['espeak-ng', 'kokoro', 'google'].includes(voice))
         throw new Error('--voice must be espeak-ng, kokoro, or google.');
-      const aspect = flags.get('--aspect') ?? 'landscape';
-      if (!['landscape', 'portrait', 'both'].includes(aspect))
-        throw new Error('--aspect must be landscape, portrait, or both.');
+      const aspect = flags.get('--aspect') ?? 'auto';
+      if (!['auto', 'landscape', 'portrait', 'both'].includes(aspect))
+        throw new Error('--aspect must be auto, landscape, portrait, or both.');
       const reviewer = flags.get('--reviewer') ?? 'local';
       if (!['local', 'external'].includes(reviewer))
         throw new Error('--reviewer must be local or external.');
@@ -226,8 +238,8 @@ export async function runCommand(
           .map((item) => item.trim())
           .filter(Boolean)
           .map((item) => resolve(cwd, item)),
-        voice: voice as VideoVoice,
-        aspect: aspect as 'landscape' | 'portrait' | 'both',
+        ...(voice ? { voice: voice as VideoVoice } : {}),
+        aspect: aspect as 'auto' | 'landscape' | 'portrait' | 'both',
         reviewer: reviewer as 'local' | 'external',
         log,
         ...optional('title', '--title'),
@@ -238,7 +250,18 @@ export async function runCommand(
         ...optional('budgetUsd', '--budget-usd', Number),
         ...optional('planFile', '--plan', (value) => resolve(cwd, value)),
         ...optional('captureScript', '--capture-script', (value) => resolve(cwd, value)),
-        ...optional('music', '--music', (value) => resolve(cwd, value)),
+        ...optional('music', '--music', (value) =>
+          value === 'auto' ? value : resolve(cwd, value),
+        ),
+        ...optional('writer', '--writer'),
+        ...optional('tone', '--tone'),
+        ...optional('url', '--url'),
+        ...optional('goal', '--goal'),
+        ...optional('targetSeconds', '--target-seconds', Number),
+        ...optional('brandColor', '--brand-color'),
+        ...optional('brandName', '--brand-name'),
+        ...(flags.has('--no-editorial-review') ? { editorialReview: false } : {}),
+        ...(flags.has('--capture-interactions') ? { captureInteractions: true } : {}),
       });
       io.stdout(
         jsonMode

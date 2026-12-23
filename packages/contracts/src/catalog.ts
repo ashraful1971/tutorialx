@@ -123,6 +123,7 @@ import {
 import { captionTrackSchema, timelineSchema } from './timeline.js';
 import { stageDefinitionSchema, workflowGraphSchema } from './workflow.js';
 import { profileSchema, workspaceConfigSchema } from './workspace.js';
+import { scriptReviewSchema, writerOutputSchema, writerReportSchema } from './writer.js';
 
 export const PUBLIC_SCHEMAS = {
   ScriptScene: scriptSceneSchema,
@@ -152,6 +153,9 @@ export const PUBLIC_SCHEMAS = {
   ActionRequest: actionRequestSchema,
   ActionResponse: actionResponseSchema,
   AgentRunnerProfile: agentRunnerProfileSchema,
+  WriterOutput: writerOutputSchema,
+  WriterReport: writerReportSchema,
+  ScriptReview: scriptReviewSchema,
   AgentCapabilityProbe: capabilityProbeResultSchema,
   AgentRoleAssessment: roleAssessmentSchema,
   AgentTaskResult: agentTaskResultSchema,
