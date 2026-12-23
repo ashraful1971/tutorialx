@@ -16,6 +16,15 @@ The engine always owns production state, approvals, budgets, and deliveries. Rea
 - The generic adapters live in `packages/adapters/src/agents/` rather than a separate `runner-eve` package, to avoid a new workspace package until a real third-party runner dependency exists.
 - Live hosted/direct-provider calls are not exercised; tests are deterministic and offline.
 
+## Writer runners used by `video create`
+
+`tutorialx video create` uses the same `AgentRunner` port for its plan writer and optional script reviewer
+(see [full video](full-video.md)). Besides the generic command and HTTP runners, the adapters package
+provides two prompt-completion runners: `createAnthropicAgentRunner` (Anthropic Messages API, key from
+`ANTHROPIC_API_KEY`, profile kind `direct-provider`, hosted) and `createCliPromptAgentRunner` (a `claude -p`
+style command with the prompt on stdin). Their operations live in process memory (a writer call is short and
+simply asked again if lost) and they are exercised in tests with fake transports only.
+
 ## Model profiles (`AgentRunnerProfile`)
 
 Three explicit profile kinds, each with limits (`maxInputTokens`, `maxOutputTokens`, `maxToolCalls`, `maxSchemaCorrections` 0-5, `deadlineMs`) and declared capabilities (context window, structured output, tool calls, reviewer-grade, vision):

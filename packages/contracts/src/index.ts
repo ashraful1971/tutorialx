@@ -42,3 +42,4 @@ export * from './timeline.js';
 export * from './workflow.js';
 export * from './workspace.js';
 export * from './workspace-layout.js';
+export * from './writer.js';

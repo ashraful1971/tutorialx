@@ -145,7 +145,7 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
       .card.end { align-items: flex-end; text-align: right; }
       .card h1 { margin: 0; font-size: ${Math.round(graph.variant.height * 0.085)}px; line-height: 1.12; font-weight: 800; color: #101828; border-left: ${Math.round(graph.variant.height * 0.012)}px solid ${primary}; padding-left: 2.5%; }
       .card.center h1 { border-left: 0; padding-left: 0; }
-      .card .sub { margin: 0; font-size: ${Math.round(graph.variant.height * 0.042)}px; color: #344054; }
+      .card .sub { margin: 0; font-size: ${Math.round(graph.variant.height * 0.042)}px; color: #344054; white-space: pre-line; line-height: 1.45; }
       .card .body { margin: 0; font-size: ${Math.round(graph.variant.height * 0.052)}px; line-height: 1.35; color: #1d2939; max-width: 92%; }
       .frame { display: block; background: #eef2f8; overflow: hidden; }
       .frame img, .media { position: absolute; inset: 0; width: 100%; height: 100%; transform-origin: 50% 50%; }
