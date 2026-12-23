@@ -93,6 +93,9 @@ Things to know:
   `--voice chatterbox` with another language is an error.
 - **No pace control.** Any pace other than 1 is rejected (`CHATTERBOX_PACE_UNSUPPORTED`) instead of being
   ignored, so the timeline stays truthful.
+- **Pacing.** Chatterbox tends to rush (about 3.7 words a second measured). The worker slows a take that
+  runs above 3 words a second, keeping its pitch, by at most 16 percent; each speech receipt records the
+  `tempo` used.
 - **No native word timing.** Captions rely on the WhisperX bridge when installed, else a measured
   proportional estimate recorded as `estimated-proportional`. Install WhisperX for accurate captions.
 - **Speed.** On CPU it renders roughly 4-5x slower than real time, and each scene loads the model afresh

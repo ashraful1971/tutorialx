@@ -10,6 +10,7 @@ import {
   type TimedWord,
   type VoiceProvider,
 } from '@tutorialx/contracts';
+import { settlePace, wordWeight } from './pacing.js';
 import {
   json,
   type ProducedFile,
@@ -37,6 +38,8 @@ export interface SpeechReceipt {
     | 'alignment-whisperx'
     | 'estimated-proportional';
   wordCount: number;
+  /** Below 1 when a rushed take was slowed to a narrator's pace. */
+  tempo: number;
   audioPath: string;
 }
 
@@ -85,11 +88,7 @@ async function estimatedWords(
   const written = text.match(/\S+/gu) ?? [];
   if (written.length === 0) return null;
   const range = audibleRangeUs(await readFile(audioPath)) ?? { startUs: 0, endUs: durationUs };
-  return proportionalWords(
-    written,
-    written.map((word) => Math.max(1, word.replace(/[^\p{L}\p{N}]/gu, '').length)),
-    range,
-  );
+  return proportionalWords(written, written.map(wordWeight), range);
 }
 
 export const speechStage: StageDefinition = {
@@ -107,6 +106,7 @@ export const speechStage: StageDefinition = {
       provider: environment.settings.providers.voice,
       alignment: environment.settings.providers.alignment,
       captions: environment.settings.captions.mode,
+      pacing: 1,
     });
   },
   async run(environment) {
@@ -246,6 +246,16 @@ export const speechStage: StageDefinition = {
         await copyFile(audioPath, `${take}.wav`);
         await writeFile(`${take}.json`, JSON.stringify(result));
       }
+      // Expressive local voices tend to rush. Takes with their own word times are left alone.
+      const tempo = result.words
+        ? 1
+        : await settlePace({
+            path: audioPath,
+            text: request.text,
+            pace: voice.pace,
+            ffmpeg: environment.tools.ffmpeg,
+            signal: environment.signal,
+          });
       const media = await probeMediaFile(audioPath, {
         ffprobePath: environment.tools.ffprobe,
         signal: environment.signal,
@@ -314,6 +324,7 @@ export const speechStage: StageDefinition = {
         estimatedUsdMicros: perScene[scene.id] ?? 0,
         timing,
         wordCount: words.length,
+        tempo,
         audioPath: rel(environment, audioPath),
       });
       files.push({
