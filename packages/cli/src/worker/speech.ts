@@ -115,7 +115,7 @@ export const speechStage: StageDefinition = {
     if (!selection)
       throw new StageFailure(
         'VOICE_PROVIDER_MISSING',
-        'Synthesized narration needs settings.providers.voice (espeak-ng, kokoro, or google-speech).',
+        'Synthesized narration needs settings.providers.voice (espeak-ng, kokoro, chatterbox, or google-speech).',
         'policy',
       );
     const provider = environment.providers.voice(selection, {
@@ -177,7 +177,7 @@ export const speechStage: StageDefinition = {
       if (environment.settings.policy.localOnly)
         throw new StageFailure(
           'VOICE_LOCAL_ONLY_POLICY',
-          `${selection.id} is a hosted provider but policy.localOnly is true. Choose espeak-ng or kokoro, or set policy.localOnly=false with a budget.`,
+          `${selection.id} is a hosted provider but policy.localOnly is true. Choose espeak-ng, kokoro, or chatterbox, or set policy.localOnly=false with a budget.`,
           'policy',
         );
       if (estimated > environment.settings.policy.budgetUsdMicros)

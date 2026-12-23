@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  type ChatterboxRunner,
+  createChatterboxSpeechProvider,
   createEspeakSpeechProvider,
   createKokoroSpeechProvider,
   type EspeakRunner,
@@ -368,6 +370,156 @@ describe('kokoro local provider', () => {
       build(config).synthesize({ ...request, voiceId: 'ef_dora', language: 'es' }, ctx),
     ).rejects.toThrow('LANGUAGE_UNSUPPORTED');
     await expect(build(config).synthesize({ ...request, voiceId: 'bf_emma' }, ctx)).rejects.toThrow(
+      'VOICE_UNSUPPORTED',
+    );
+  });
+});
+
+describe('chatterbox local provider', () => {
+  const weights = Buffer.from('fixture weights');
+  async function model(files = true) {
+    const { root, context: ctx } = await context();
+    const modelDir = join(root, 'chatterbox');
+    await mkdir(modelDir, { recursive: true });
+    if (files)
+      for (const file of [
+        've.safetensors',
+        't3_cfg.safetensors',
+        's3gen.safetensors',
+        'tokenizer.json',
+        'conds.pt',
+      ])
+        await writeFile(join(modelDir, file), file === 't3_cfg.safetensors' ? weights : file);
+    const config: JsonObject = {
+      languages: ['en-US'],
+      modelDir,
+      weightsSha256: createHash('sha256').update(weights).digest('hex'),
+      device: 'cpu',
+      exaggeration: 0.6,
+      cfgWeight: 0.4,
+      maxDurationMs: 120_000,
+    };
+    return { config, ctx };
+  }
+  const seen: Parameters<ChatterboxRunner['synthesize']>[0][] = [];
+  const runner: ChatterboxRunner = {
+    capabilities: async () => ({
+      chatterboxVersion: '0.1.7',
+      pythonVersion: '3.12.3',
+      devices: ['cpu'],
+    }),
+    synthesize: async (input) => {
+      seen.push(input);
+      await writeFile(input.outputPath, wav(900, 0, 24_000));
+    },
+  };
+  const build = (config: JsonObject, override: Partial<ChatterboxRunner> = {}) =>
+    createChatterboxSpeechProvider(config, {
+      workspaceId: 'workspace_local',
+      settingsDigest: digest,
+      pythonPath: '/runtime/python',
+      workerPath: '/runtime/worker.py',
+      runner: { ...runner, ...override },
+      now: () => '2026-12-01T00:00:00.000Z',
+    });
+
+  it('passes conformance, lists its one built-in voice, and is ready', async () => {
+    const { config, ctx } = await model();
+    const provider = build(config);
+    expect(
+      await inspectProviderConformance(provider, {
+        kind: 'voice',
+        validConfiguration: config,
+        invalidConfiguration: { ...config, unknown: true },
+        estimateOperation: 'synthesize',
+        estimateInput: { text: 'Hello' },
+        context: ctx,
+      }),
+    ).toEqual([]);
+    expect((await provider.voices(ctx)).map(({ id, language }) => `${id}:${language}`)).toEqual([
+      'default:en-US',
+    ]);
+    expect(await provider.readiness()).toEqual({ ready: true, diagnostics: [] });
+    expect(provider.descriptor.pricing).toBe('free');
+  });
+
+  it('rejects out-of-range expression settings and non-English languages', async () => {
+    const { config } = await model();
+    expect(() => build({ ...config, exaggeration: 3 })).toThrow('Invalid Chatterbox');
+    expect(() => build({ ...config, cfgWeight: -0.1 })).toThrow('Invalid Chatterbox');
+    expect(() => build({ ...config, languages: ['fr-FR'] })).toThrow('Invalid Chatterbox');
+    expect(() => build({ ...config, modelDir: 'relative/path' })).toThrow('Invalid Chatterbox');
+  });
+
+  it('diagnoses missing models, mismatched weights, and an unavailable or wrong runtime without downloading', async () => {
+    const empty = await model(false);
+    expect(await build(empty.config).readiness()).toMatchObject({
+      diagnostics: [{ code: 'CHATTERBOX_MODEL_MISSING' }],
+    });
+    const { config } = await model();
+    expect(await build({ ...config, weightsSha256: 'a'.repeat(64) }).readiness()).toMatchObject({
+      diagnostics: [{ code: 'CHATTERBOX_MODEL_DIGEST_MISMATCH' }],
+    });
+    expect(
+      await build(config, {
+        capabilities: async () => {
+          throw new Error('no python');
+        },
+      }).readiness(),
+    ).toMatchObject({ diagnostics: [{ code: 'CHATTERBOX_RUNTIME_UNAVAILABLE' }] });
+    expect(
+      await build(config, {
+        capabilities: async () => ({
+          chatterboxVersion: '0.0.1',
+          pythonVersion: '3.12',
+          devices: ['cpu'],
+        }),
+      }).readiness(),
+    ).toMatchObject({ diagnostics: [{ code: 'CHATTERBOX_RUNTIME_INCOMPATIBLE' }] });
+    expect(await build({ ...config, device: 'cuda' }).readiness()).toMatchObject({
+      diagnostics: [{ code: 'CHATTERBOX_RUNTIME_INCOMPATIBLE' }],
+    });
+  });
+
+  it('synthesizes respelled text with configured expression, a stable seed, and no invented word timing', async () => {
+    const { config, ctx } = await model();
+    seen.length = 0;
+    const result = voiceResultSchema.parse(
+      await build(config).synthesize({ ...request, voiceId: 'default' }, ctx),
+    );
+    expect(seen[0]).toMatchObject({
+      text: 'Tutorial X works well',
+      exaggeration: 0.6,
+      cfgWeight: 0.4,
+      device: 'cpu',
+    });
+    await build(config).synthesize(
+      { ...request, voiceId: 'default' },
+      {
+        ...ctx,
+        operationId: 'operation_again',
+      },
+    );
+    expect(seen[1]!.seed).toBe(seen[0]!.seed);
+    expect(result.words).toBeNull();
+    expect(result.actualUsdMicros).toBe(0);
+    expect(result.audio.media).toMatchObject({ sampleRate: 24_000, channels: 1 });
+  });
+
+  it('refuses controls it cannot honor instead of ignoring them', async () => {
+    const { config, ctx } = await model();
+    const provider = build(config);
+    const base = { ...request, voiceId: 'default' };
+    await expect(provider.synthesize({ ...base, pace: 1.2 }, ctx)).rejects.toThrow(
+      'PACE_UNSUPPORTED',
+    );
+    await expect(provider.synthesize({ ...base, tone: 'cheerful' }, ctx)).rejects.toThrow(
+      'TONE_UNSUPPORTED',
+    );
+    await expect(provider.synthesize({ ...base, language: 'es' }, ctx)).rejects.toThrow(
+      'LANGUAGE_UNSUPPORTED',
+    );
+    await expect(provider.synthesize({ ...base, voiceId: 'af_heart' }, ctx)).rejects.toThrow(
       'VOICE_UNSUPPORTED',
     );
   });

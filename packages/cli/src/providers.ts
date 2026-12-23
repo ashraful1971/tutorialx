@@ -3,6 +3,11 @@ import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  CHATTERBOX_DEFAULT_CFG_WEIGHT,
+  CHATTERBOX_DEFAULT_EXAGGERATION,
+  CHATTERBOX_PROVIDER_ID,
+  CHATTERBOX_PROVIDER_VERSION,
+  createChatterboxSpeechProvider,
   createEspeakSpeechProvider,
   createGoogleSpeechProvider,
   createKokoroSpeechProvider,
@@ -23,21 +28,26 @@ import type {
 import type { ProviderRegistration } from '@tutorialx/core';
 import { createPathDependencyProbe, type DoctorProvider } from './doctor.js';
 
-/** Where the optional Kokoro runtime lives. Both paths must be absolute and are never discovered implicitly beyond this default. */
+/** Where the optional Kokoro and Chatterbox runtimes live. Paths must be absolute and are never discovered implicitly beyond these defaults. */
 export interface LocalSpeechRuntimePaths {
   kokoroPython: string;
   kokoroWorker: string;
+  chatterboxPython: string;
+  chatterboxWorker: string;
 }
 
 export function defaultLocalSpeechRuntimePaths(): LocalSpeechRuntimePaths {
-  const directory = fileURLToPath(new URL('../../../runtimes/speech/kokoro/', import.meta.url));
+  const runtime = (name: string) =>
+    fileURLToPath(new URL(`../../../runtimes/speech/${name}/`, import.meta.url));
+  const python = (directory: string) =>
+    join(directory, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+  const kokoro = runtime('kokoro');
+  const chatterbox = runtime('chatterbox');
   return {
-    kokoroPython: join(
-      directory,
-      '.venv',
-      process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
-    ),
-    kokoroWorker: join(directory, 'worker.py'),
+    kokoroPython: python(kokoro),
+    kokoroWorker: join(kokoro, 'worker.py'),
+    chatterboxPython: python(chatterbox),
+    chatterboxWorker: join(chatterbox, 'worker.py'),
   };
 }
 
@@ -86,6 +96,30 @@ export function kokoroSelection(options: {
   };
 }
 
+/** A schema-valid selection for Chatterbox. The model directory is explicit; nothing downloads it. */
+export function chatterboxSelection(options: {
+  modelDir: string;
+  device?: 'cpu' | 'cuda';
+  weightsSha256?: string | null;
+  exaggeration?: number;
+  cfgWeight?: number;
+}): ProviderSelection {
+  return {
+    id: CHATTERBOX_PROVIDER_ID,
+    version: CHATTERBOX_PROVIDER_VERSION,
+    config: {
+      languages: ['en-US'],
+      modelDir: options.modelDir,
+      weightsSha256: options.weightsSha256 ?? null,
+      device: options.device ?? 'cpu',
+      exaggeration: options.exaggeration ?? CHATTERBOX_DEFAULT_EXAGGERATION,
+      cfgWeight: options.cfgWeight ?? CHATTERBOX_DEFAULT_CFG_WEIGHT,
+      maxDurationMs: 1_800_000,
+    },
+    credentialRef: null,
+  };
+}
+
 export interface LocalSpeechCompositionOptions {
   workspaceId: string;
   settingsDigest: string;
@@ -111,6 +145,13 @@ function build(
       settingsDigest: options.settingsDigest,
       pythonPath: runtime.kokoroPython,
       workerPath: runtime.kokoroWorker,
+    });
+  if (selection.id === CHATTERBOX_PROVIDER_ID && selection.version === CHATTERBOX_PROVIDER_VERSION)
+    return createChatterboxSpeechProvider(config, {
+      workspaceId: options.workspaceId,
+      settingsDigest: options.settingsDigest,
+      pythonPath: runtime.chatterboxPython,
+      workerPath: runtime.chatterboxWorker,
     });
   return null;
 }
@@ -143,7 +184,11 @@ export function localSpeechDoctorProviders(
     provider = build(selection, options);
   } catch {
     const fallback =
-      selection.id === KOKORO_PROVIDER_ID ? kokoroSelection({ modelDir: '/' }) : espeakSelection();
+      selection.id === KOKORO_PROVIDER_ID
+        ? kokoroSelection({ modelDir: '/' })
+        : selection.id === CHATTERBOX_PROVIDER_ID
+          ? chatterboxSelection({ modelDir: '/' })
+          : espeakSelection();
     provider = build({ ...selection, config: fallback.config }, options);
     if (provider) {
       const invalid = provider;
@@ -171,6 +216,8 @@ export async function localSpeechCapabilities(
       () => false,
     );
   const kokoroReady = (await exists(runtime.kokoroPython)) && (await exists(runtime.kokoroWorker));
+  const chatterboxReady =
+    (await exists(runtime.chatterboxPython)) && (await exists(runtime.chatterboxWorker));
   return [
     {
       id: ESPEAK_PROVIDER_ID,
@@ -185,6 +232,13 @@ export async function localSpeechCapabilities(
       installed: kokoroReady,
       capabilities: ['pace', 'pronunciation:respell', 'timing:word', 'local', 'free'],
       dependencies: [{ id: 'kokoro-runtime', ready: kokoroReady, version: null }],
+    },
+    {
+      id: CHATTERBOX_PROVIDER_ID,
+      kind: 'voice',
+      installed: chatterboxReady,
+      capabilities: ['pronunciation:respell', 'expression:exaggeration', 'local', 'free'],
+      dependencies: [{ id: 'chatterbox-runtime', ready: chatterboxReady, version: null }],
     },
   ];
 }

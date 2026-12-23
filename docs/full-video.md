@@ -56,7 +56,8 @@ To see it work first, run the bundled demo (generates its own images and text):
 
 | `--voice` | Quality | Needs | Cost |
 | --- | --- | --- | --- |
-| `espeak-ng` (default) | robotic, clear | `espeak-ng` | free |
+| `espeak-ng` (fallback) | robotic, clear | `espeak-ng` | free |
+| `chatterbox` (default when configured) | most expressive, local, English only | Chatterbox runtime + model, `--chatterbox-model-dir DIR` or `TUTORIALX_CHATTERBOX_MODEL_DIR` (see [local speech](local-speech.md)) | free |
 | `kokoro` | natural, local | Kokoro runtime + model, `--kokoro-model-dir DIR` (see [local speech](local-speech.md)) | free |
 | `google` | natural, hosted | `GOOGLE_SPEECH_ACCESS_TOKEN` env var (short-lived OAuth token); `--budget-usd N` (default 1.00) | billed per character |
 
@@ -134,7 +135,7 @@ estimatedDurationUs, transition, variantFraming) or simple drafts. No writer run
 
 | Choice | Default | Override |
 | --- | --- | --- |
-| Voice | `kokoro` if `--kokoro-model-dir`/`TUTORIALX_KOKORO_MODEL_DIR` is set, else `espeak-ng` | `--voice`, `--voice-id` |
+| Voice | `chatterbox` if `--chatterbox-model-dir`/`TUTORIALX_CHATTERBOX_MODEL_DIR` is set and the language is `en-US`, else `kokoro` if `--kokoro-model-dir`/`TUTORIALX_KOKORO_MODEL_DIR` is set, else `espeak-ng` | `--voice`, `--voice-id` |
 | Language | detected from the topic/materials (Latin text -> `en-US`; Bengali, Hindi, Arabic, Cyrillic, CJK scripts are recognised) | `--language` |
 | Aspect | `portrait` when the topic says reel/short/TikTok/story/vertical, else `landscape` | `--aspect auto|landscape|portrait|both` |
 | Tone | from the audience words | `--tone` |
@@ -284,7 +285,8 @@ an `ffmpeg-1013/ffmpeg-linux` wrapper that execs `/usr/bin/ffmpeg`.
   unit-tested with fake transports and have not been run against the live API in this repository's
   automated runs. Topic-only videos are outlines (offline) or framing pieces (LLM), not researched explainers.
 * `espeak-ng` sounds robotic. Kokoro and Google are implemented and unit/fixture-tested, but not verified
-  against live weights or the live Google service in this repository's automated runs.
+  against live weights or the live Google service in this repository's automated runs. Chatterbox was run
+  once against the real weights and locked runtime on CPU, outside the automated suite.
 * The built-in reviewer is mechanical. Treat its pass as "technically sound", not "good". Contrast is
   estimated from luma, not computed per text pixel.
 * URL exploration is a heuristic crawl of one page and two linked pages; it cannot log in, handle

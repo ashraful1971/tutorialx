@@ -1,15 +1,17 @@
 # Local speech (no hosted account)
 
-Two optional `VoiceProvider` adapters synthesize narration entirely on the local machine. Both are
-free (`pricing: "free"`, zero estimates), advertise `execution.location: "local"`, support `pace` and
-whole-word pronunciation respelling, and reject tone controls. Neither is selected implicitly: choose
-one in `providers.voice` of the job/workspace settings. Nothing is downloaded or installed by
-TutorialX.
+Three optional `VoiceProvider` adapters synthesize narration entirely on the local machine. All are
+free (`pricing: "free"`, zero estimates), advertise `execution.location: "local"`, support whole-word
+pronunciation respelling, and reject tone controls (`espeak-ng` and Kokoro also support `pace`;
+Chatterbox does not and rejects any pace other than 1). Choose one in `providers.voice` of the
+job/workspace settings; `tutorialx video create` prefers Chatterbox, then Kokoro, then espeak-ng,
+depending on which model directory is configured. Nothing is downloaded or installed by TutorialX.
 
 | Provider | id | Needs | Quality | Word timing |
 | --- | --- | --- | --- | --- |
 | espeak-ng fallback | `espeak-ng` | the `espeak-ng` executable on `PATH` | intelligible, robotic | measured (see below) |
 | Kokoro-82M | `kokoro` | locked Python runtime + manually obtained model files | natural | native token timestamps when the pipeline provides them, otherwise `null` |
+| Chatterbox | `chatterbox` | locked Python runtime + manually obtained model files; English only | most expressive | none (`null`): WhisperX alignment, else a measured estimate |
 
 ## espeak-ng fallback
 
@@ -58,11 +60,58 @@ Diagnostics (all non-secret, permanent, with remedies): `KOKORO_MODEL_MISSING`,
 `KOKORO_MODEL_DIGEST_MISMATCH`, `KOKORO_VOICES_MISSING`, `KOKORO_RUNTIME_UNAVAILABLE`,
 `KOKORO_RUNTIME_INCOMPATIBLE` (wrong kokoro version or requested device missing).
 
+## Chatterbox
+
+[Chatterbox](https://huggingface.co/ResembleAI/chatterbox) (MIT) is the most expressive of the three and
+the default for English narration when configured. Expression comes from two configuration numbers,
+not from per-request tone: `exaggeration` (0.25-2, default 0.6; 0.5 is neutral, higher is more
+dramatic) and `cfgWeight` (0-1, default 0.4; lower is more varied pacing).
+
+1. Install the locked runtime (see [runtime instructions](../runtimes/speech/chatterbox/README.md)):
+   `cd runtimes/speech/chatterbox && uv sync --frozen --python 3.12`.
+2. Obtain `ResembleAI/chatterbox` yourself and place `ve.safetensors`, `t3_cfg.safetensors`,
+   `s3gen.safetensors`, `tokenizer.json`, and `conds.pt` in one directory. The worker runs with
+   `HF_HUB_OFFLINE=1`.
+3. Select it:
+
+```ts
+import { chatterboxSelection } from '@tutorialx/cli';
+settings.providers.voice = chatterboxSelection({
+  modelDir: '/home/me/models/chatterbox',
+  weightsSha256: '<sha256 of t3_cfg.safetensors>', // optional but recommended
+  exaggeration: 0.6,
+  cfgWeight: 0.4,
+});
+```
+
+or, for `tutorialx video create`, set `TUTORIALX_CHATTERBOX_MODEL_DIR` (or pass `--chatterbox-model-dir`).
+The single voice id is `default`, the voice built into `conds.pt`.
+
+Things to know:
+
+- **English only**, language `en-US`. A non-English video falls back to Kokoro or espeak-ng; an explicit
+  `--voice chatterbox` with another language is an error.
+- **No pace control.** Any pace other than 1 is rejected (`CHATTERBOX_PACE_UNSUPPORTED`) instead of being
+  ignored, so the timeline stays truthful.
+- **No native word timing.** Captions rely on the WhisperX bridge when installed, else a measured
+  proportional estimate recorded as `estimated-proportional`. Install WhisperX for accurate captions.
+- **Speed.** On CPU it renders roughly 4-5x slower than real time, and each scene loads the model afresh
+  (about 20 s of overhead). Use a CUDA device (`device: 'cuda'`) for long videos.
+- **Watermark.** Chatterbox embeds an inaudible Resemble Perth watermark in all audio it generates. It is
+  left enabled.
+- **Long text.** The worker splits a scene on sentence ends into chunks of up to about 280 characters and
+  joins them with a short pause, because quality drops on long passages. The seed is derived from the
+  text, so the same request renders the same audio.
+
+Diagnostics (all non-secret, permanent, with remedies): `CHATTERBOX_MODEL_MISSING`,
+`CHATTERBOX_MODEL_DIGEST_MISMATCH`, `CHATTERBOX_RUNTIME_UNAVAILABLE`, `CHATTERBOX_RUNTIME_INCOMPATIBLE`
+(wrong chatterbox-tts version or requested device missing).
+
 ## Doctor and capabilities
 
 `tutorialx doctor` registers the selected local voice provider (no installation, no synthesis) and
 checks the `espeak-ng` executable / Python on `PATH`, configuration validity, and provider readiness.
-`capabilities` lists `espeak-ng` and `kokoro` with an installed flag based only on `PATH` and file
+`capabilities` lists `espeak-ng`, `kokoro`, and `chatterbox` with an installed flag based only on `PATH` and file
 existence. Programmatic composition uses `localSpeechRegistration(selection, options)` with
 `wireProviders`.
 
@@ -81,14 +130,16 @@ smoke skips cleanly when the executable is absent.
 
 ## Limits
 
-- Kokoro synthesis has not been exercised against real model weights in CI; its tests inject the
-  worker boundary. Run the example with your model directory to verify your installation.
+- Kokoro and Chatterbox synthesis have not been exercised against real model weights in CI; their tests
+  inject the worker boundary. Run the example (Kokoro) or a short `video create` (Chatterbox) with your
+  model directory to verify your installation. `examples/narration/local-speech.mjs` needs native word
+  timing, so it does not support Chatterbox.
 - Both adapters write only the measured WAV and manifest into the authorized attempt directory.
 - Voice quality and pronunciation of product names should be auditioned before a long run.
 
 ## In the worker
 
-The worker's `speech` stage uses the job's selected voice provider (`--voice espeak-ng|kokoro|google` in
+The worker's `speech` stage uses the job's selected voice provider (`--voice espeak-ng|kokoro|chatterbox|google` in
 `tutorialx video create`), synthesizes one segment per scene, and writes
 `work/speech/<attempt>/speech-receipts.json` with provider, request digest, characters, duration, native
 or estimated word timing, and actual/estimated cost. Word timing comes from the provider when native,

@@ -16,6 +16,7 @@ export * from './render/remotion.js';
 export * from './render/variant-exports.js';
 export * from './research/local-reader.js';
 export * from './skills/local-installation.js';
+export * from './speech/chatterbox.js';
 export * from './speech/espeak.js';
 export * from './speech/google.js';
 export * from './speech/kokoro.js';

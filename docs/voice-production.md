@@ -17,8 +17,8 @@ verified.
 
 ## Generate narration locally
 
-For a fully offline voice without a hosted account, use the optional Kokoro provider or the
-dependency-light espeak-ng fallback described in [local speech](local-speech.md).
+For a fully offline voice without a hosted account, use the optional Chatterbox (most expressive) or Kokoro
+provider, or the dependency-light espeak-ng fallback described in [local speech](local-speech.md).
 
 ## Use supplied narration without a paid account
 

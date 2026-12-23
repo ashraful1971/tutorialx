@@ -12,14 +12,19 @@ import { detectLanguage, type WriterInput } from '@tutorialx/core';
 import { createActionService } from './actions.js';
 import { autoAspect, generateMusicBed } from './autopilot.js';
 import { jobDirectory } from './files.js';
-import { espeakSelection, googleSpeechSelection, kokoroSelection } from './providers.js';
+import {
+  chatterboxSelection,
+  espeakSelection,
+  googleSpeechSelection,
+  kokoroSelection,
+} from './providers.js';
 import { repairPlanScenes } from './repair.js';
 import { LOCAL_REVIEWER_ID, PLAN_REPAIRABLE_CODES, runLocalReviewer } from './reviewer.js';
 import { writerToScenes } from './scenes.js';
 import { runWorker, type WorkerOptions } from './worker/engine.js';
 import { type ResolvedWriter, resolveWriter, reviewScriptWithLlm, writeScript } from './writer.js';
 
-export type VideoVoice = 'espeak-ng' | 'kokoro' | 'google';
+export type VideoVoice = 'espeak-ng' | 'kokoro' | 'chatterbox' | 'google';
 
 export interface VideoCreateOptions {
   workspace: string;
@@ -28,11 +33,13 @@ export interface VideoCreateOptions {
   audience?: string;
   /** Files or directories (images, text/markdown, other files) copied into the workspace. */
   materials: string[];
-  /** Default: kokoro when a model directory is configured, else espeak-ng. */
+  /** Default: chatterbox when its model directory is configured (English only), else kokoro when its directory is configured, else espeak-ng. */
   voice?: VideoVoice;
   voiceId?: string;
   language?: string;
   kokoroModelDir?: string;
+  /** Directory holding the ResembleAI/chatterbox files; also read from TUTORIALX_CHATTERBOX_MODEL_DIR. */
+  chatterboxModelDir?: string;
   /** USD allowed for hosted voices (Google). Default 1.00. */
   budgetUsd?: number;
   /** Agent-authored scenes (JSON array of scene plans) used instead of the deterministic draft. */
@@ -227,6 +234,7 @@ function voiceSelection(
   voice: VideoVoice,
   language: string,
   kokoroModelDir: string | undefined,
+  chatterboxModelDir: string | undefined,
 ): {
   provider: ProviderSelection;
   voiceId: string;
@@ -236,6 +244,18 @@ function voiceSelection(
       provider: googleSpeechSelection({ languages: [language] }),
       voiceId: options.voiceId ?? `${language}-Neural2-C`,
     };
+  if (voice === 'chatterbox') {
+    if (!chatterboxModelDir)
+      throw new Error(
+        'The chatterbox voice needs --chatterbox-model-dir or TUTORIALX_CHATTERBOX_MODEL_DIR (see docs/local-speech.md).',
+      );
+    if (language !== 'en-US')
+      throw new Error(`The chatterbox voice is English only; the language is ${language}.`);
+    return {
+      provider: chatterboxSelection({ modelDir: resolve(chatterboxModelDir) }),
+      voiceId: options.voiceId ?? 'default',
+    };
+  }
   if (voice === 'kokoro') {
     if (!kokoroModelDir)
       throw new Error('The kokoro voice needs --kokoro-model-dir (see docs/local-speech.md).');
@@ -313,13 +333,20 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
   for (const material of evidenceSources)
     if (material.kind === 'text') textOf.set(material.name, await readFile(material.path, 'utf8'));
 
-  const voiceChoice: VideoVoice =
-    options.voice ??
-    (options.kokoroModelDir || process.env.TUTORIALX_KOKORO_MODEL_DIR ? 'kokoro' : 'espeak-ng');
   const kokoroModelDir = options.kokoroModelDir ?? process.env.TUTORIALX_KOKORO_MODEL_DIR;
+  const chatterboxModelDir =
+    options.chatterboxModelDir ?? process.env.TUTORIALX_CHATTERBOX_MODEL_DIR;
   const language =
     options.language ??
     detectLanguage(`${options.topic} ${[...textOf.values()].join(' ').slice(0, 2000)}`);
+  // Default order: Chatterbox (most expressive, English only), Kokoro, then the espeak-ng fallback.
+  const voiceChoice: VideoVoice =
+    options.voice ??
+    (chatterboxModelDir && language === 'en-US'
+      ? 'chatterbox'
+      : kokoroModelDir
+        ? 'kokoro'
+        : 'espeak-ng');
   const aspect =
     !options.aspect || options.aspect === 'auto' ? autoAspect(options.topic) : options.aspect;
   if (!options.voice) decisions.push(`Voice: ${voiceChoice} (default; pass --voice to change).`);
@@ -468,7 +495,13 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
   }
   for (const target of mutationTargets) origins.add(originOf(target));
 
-  const { provider, voiceId } = voiceSelection(options, voiceChoice, language, kokoroModelDir);
+  const { provider, voiceId } = voiceSelection(
+    options,
+    voiceChoice,
+    language,
+    kokoroModelDir,
+    chatterboxModelDir,
+  );
   const hosted = voiceChoice === 'google';
   const priceMicros = hosted
     ? (provider.config as { usdMicrosPerMillionCharacters: number }).usdMicrosPerMillionCharacters

@@ -294,4 +294,26 @@ describe('local speech composition', () => {
       diagnostics: [{ code: 'ESPEAK_RUNTIME_UNAVAILABLE' }],
     });
   });
+
+  it('registers chatterbox explicitly and reports invalid configuration without throwing', async () => {
+    const { chatterboxSelection, localSpeechDoctorProviders, localSpeechRegistration } =
+      await import('../../packages/cli/src/providers.js');
+    const { wireProviders } = await import('@tutorialx/core');
+    const selection = chatterboxSelection({ modelDir: '/models/chatterbox' });
+    const options = { workspaceId: 'workspace_test', settingsDigest: 'a'.repeat(64) };
+    const registration = localSpeechRegistration(selection, options);
+    expect(registration).not.toBeNull();
+    expect(wireProviders([registration!]).instantiate('voice', selection).descriptor.id).toBe(
+      'chatterbox',
+    );
+    const broken = { ...selection, config: { ...selection.config, exaggeration: 99 } };
+    const [bad] = localSpeechDoctorProviders(broken, options);
+    expect(bad!.validateConfiguration(broken.config).ready).toBe(false);
+    const [good] = localSpeechDoctorProviders(selection, options);
+    expect(good!.validateConfiguration(selection.config).ready).toBe(true);
+    expect(await good!.readiness()).toMatchObject({
+      ready: false,
+      diagnostics: [{ code: 'CHATTERBOX_MODEL_MISSING' }],
+    });
+  });
 });
