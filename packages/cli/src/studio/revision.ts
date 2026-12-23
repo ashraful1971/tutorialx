@@ -120,6 +120,8 @@ export interface AppliedRevision {
   changed: string[];
 }
 
+const NOT_POSSIBLE = 'Not possible by revision';
+
 export async function applyRevision(
   crew: Crew,
   request: OwnerRequest,
@@ -128,7 +130,7 @@ export async function applyRevision(
   variants: readonly StudioVariant[],
   assetPaths: Readonly<Record<string, string>>,
 ): Promise<AppliedRevision> {
-  const notes: string[] = order.cannotDo.map((item) => `Not possible by revision: ${item}`);
+  const notes: string[] = order.cannotDo.map((item) => `${NOT_POSSIBLE}: ${item}`);
   const script = revisedScript(production.script, order);
   const before = new Map(production.script.scenes.map((scene) => [scene.id, scene.narration]));
   const direction = new Map(production.treatment.scenes.map((scene) => [scene.sceneId, scene]));
@@ -202,7 +204,8 @@ export async function applyRevision(
     script,
     treatment,
     designs,
-    notes: [...production.notes, ...notes],
+    // A new order replaces what the previous one could not do.
+    notes: [...production.notes.filter((note) => !note.startsWith(NOT_POSSIBLE)), ...notes],
   };
   const changed = [
     ...new Set([

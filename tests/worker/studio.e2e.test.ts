@@ -20,7 +20,7 @@ it.skipIf(!enabled)(
     const model = fakeCrew({
       aspect: 'portrait',
       facts: 12,
-      finalReviews: ['revise', 'approve'],
+      finalReviews: ['revise', 'revise', 'approve'],
       order: {
         scenes: [
           {
@@ -57,7 +57,9 @@ it.skipIf(!enabled)(
     ).stdout;
     expect(probe).toContain('h264,1080,1920');
     expect(probe).toContain('aac');
-    expect((await readStudioState(workspace))?.finalReviews).toHaveLength(2);
+    const first = await readStudioState(workspace);
+    expect(first?.finalReviews).toHaveLength(2);
+    expect(first?.production?.notes.join()).toContain('Still open after the final review');
     const page = await readFile(made.overview, 'utf8');
     expect(page).toContain('../final/video.mp4');
     expect(page).toContain('Dropped an unsupported fact');
@@ -65,6 +67,9 @@ it.skipIf(!enabled)(
     const before = model.calls.length;
     const revised = await reviseVideo({ workspace, model, feedback: 'Start with "your kettle".' });
     expect(revised.status, revised.message).toBe('finished');
+    expect((await readStudioState(workspace))?.production?.notes.join()).not.toContain(
+      'Still open',
+    );
     expect(await readFile(join(workspace, 'final', 'subtitles.srt'), 'utf8')).toContain(
       'Your kettle',
     );

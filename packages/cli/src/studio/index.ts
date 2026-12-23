@@ -316,12 +316,16 @@ function hooksFor(session: Session, checkpoint: boolean): StudioHooks {
   };
 }
 
+const STILL_OPEN = 'Still open after the final review';
+
 async function reviewCut(session: Session, jobDirectory: string) {
   const { crew, state, runtime } = session;
   const production = state.production!;
   const earlier = state.cutRevisions > 0 ? (state.finalReviews.at(-1) ?? null) : null;
   const review = await reviewFinalCut(crew, production, jobDirectory, earlier);
   state.finalReviews.push(review);
+  // This verdict replaces what an earlier one left open.
+  production.notes = production.notes.filter((note) => !note.startsWith(STILL_OPEN));
   await crew.handOff('5-final-review', review);
   const blocking = review.notes.filter((note) => note.severity === 'must-fix');
   runtime.log(
@@ -329,7 +333,7 @@ async function reviewCut(session: Session, jobDirectory: string) {
   );
   if (blocking.length === 0 || state.cutRevisions >= MAX_CUT_REVISIONS) {
     for (const note of blocking)
-      production.notes.push(`Still open after the final review, ${note.sceneId}: ${note.problem}`);
+      production.notes.push(`${STILL_OPEN}, ${note.sceneId}: ${note.problem}`);
     await saveState(runtime.workspace, state);
     return null;
   }

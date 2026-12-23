@@ -112,7 +112,7 @@ export const visualReviewSchema = z.strictObject({
       z.strictObject({
         sceneId: idSchema,
         score: z.number().int().min(1).max(5),
-        problems: z.array(line(400)).max(6),
+        problems: z.array(line(800)).max(6),
       }),
     )
     .max(60),
@@ -135,8 +135,8 @@ export const finalReviewSchema = z.strictObject({
         sceneId: idSchema,
         area: z.enum(['visual', 'narration']),
         severity: z.enum(['must-fix', 'nice-to-have']),
-        problem: line(400),
-        fix: line(400),
+        problem: line(800),
+        fix: line(800),
       }),
     )
     .max(20),
