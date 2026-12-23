@@ -25,6 +25,7 @@ export * from './portability/bundle.js';
 export * from './production/assets.js';
 export * from './production/captions.js';
 export * from './production/composition.js';
+export * from './production/motion.js';
 export * from './production/narration.js';
 export * from './production/templates.js';
 export * from './production/timing.js';

@@ -5,6 +5,9 @@ command does the whole path locally: it plans scenes, records any scripted brows
 the narration, renders with HyperFrames, mixes audio, runs the technical quality gate, builds a review
 pack, has an independent reviewer check it, and publishes an immutable delivery package.
 
+> For a finished, designed video from one request, use the crew: [`video make`](studio.md). This page
+> covers `video create`, the simpler path, and the production steps both share.
+
 ## Quickstart (5 minutes of setup, about 2 minutes to render)
 
 ```sh

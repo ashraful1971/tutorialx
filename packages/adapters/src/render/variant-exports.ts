@@ -15,6 +15,8 @@ export interface VariantExportRequest {
   thumbnail: boolean;
   /** Output frame height; scales caption size so settings are pixels of the final frame. */
   frameHeight?: number;
+  /** Large word-by-word captions for phone-first videos instead of the subtitle bar. */
+  dynamic?: { width: number; height: number; highlight: string };
 }
 
 export interface VariantExportFile {
@@ -104,6 +106,94 @@ function assStyle(style: VideoSettings['captions']['style'], frameHeight: number
   return `FontName=${style.fontFamily.replaceAll(/[^A-Za-z0-9 _-]/g, '')},FontSize=${size},PrimaryColour=${assColor(style.color)},BackColour=${assColor(style.backgroundColor)},BorderStyle=3,Outline=1,Shadow=0,Alignment=${alignment},MarginV=${Math.round(size * 0.9)}`;
 }
 
+const assTime = (us: number) => {
+  const total = Math.max(0, Math.round(us / 10_000));
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${Math.floor(total / 360_000)}:${pad(Math.floor(total / 6000) % 60)}:${pad(Math.floor(total / 100) % 60)}.${pad(total % 100)}`;
+};
+
+/** The same hue, light enough to read inside a black outline over any picture. */
+export function captionHighlight(hex: string): string {
+  const parts = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255);
+  if (parts.some(Number.isNaN)) return '#FFD84D';
+  const linear = (value: number) =>
+    value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  for (let mix = 0; ; mix += 0.05) {
+    const [r, g, b] = parts.map((value) => value + (1 - value) * mix) as [number, number, number];
+    if (0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b) >= 0.4 || mix >= 1)
+      return `#${[r, g, b]
+        .map((value) =>
+          Math.round(Math.min(1, value) * 255)
+            .toString(16)
+            .padStart(2, '0'),
+        )
+        .join('')}`;
+  }
+}
+
+/** Three or so words at a time, the spoken one highlighted, above the platform's bottom controls. */
+export function serializeDynamicAss(
+  track: CaptionTrack,
+  style: { width: number; height: number; highlight: string },
+): string {
+  const size = Math.round(style.width * 0.082);
+  const highlight = assColor(captionHighlight(style.highlight)).replace(/^&H00/, '&H');
+  const clean = (text: string) => text.replaceAll(/[{}\\\n\r]/g, ' ').trim();
+  const events: string[] = [];
+  const words = track.cues.flatMap((cue) =>
+    cue.words.map((word) => ({ ...word, sceneId: cue.sceneId })),
+  );
+  let group: typeof words = [];
+  const flush = (nextStart: number | null) => {
+    if (!group.length) return;
+    const last = group.at(-1)!.range.endUs;
+    // Bridge short gaps so captions do not flicker between groups.
+    const close = nextStart !== null && nextStart - last < 400_000 ? nextStart : last + 150_000;
+    for (const [index, word] of group.entries()) {
+      const end = group[index + 1]?.range.startUs ?? close;
+      if (end <= word.range.startUs) continue;
+      const text = group
+        .map((item, at) =>
+          at === index ? `{\\1c${highlight}&}${clean(item.text)}{\\r}` : clean(item.text),
+        )
+        .join(' ');
+      events.push(
+        `Dialogue: 0,${assTime(word.range.startUs)},${assTime(end)},Main,,0,0,0,,${text}`,
+      );
+    }
+    group = [];
+  };
+  for (const [index, word] of words.entries()) {
+    group.push(word);
+    const next = words[index + 1];
+    const characters = group.reduce((sum, item) => sum + item.text.length + 1, 0);
+    if (
+      !next ||
+      next.sceneId !== word.sceneId ||
+      group.length >= 3 ||
+      characters + next.text.length > 18 ||
+      /[.!?,;:]$/.test(word.text)
+    )
+      flush(next?.range.startUs ?? null);
+  }
+  flush(null);
+  return `[Script Info]
+ScriptType: v4.00+
+PlayResX: ${style.width}
+PlayResY: ${style.height}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Main,Inter,${size},&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,${Math.round(size * 0.09)},2,2,60,60,${Math.round(style.height * 0.17)},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+${events.join('\n')}
+`;
+}
+
 export function createVariantExporter(
   options: { ffmpegPath?: string; runner?: VariantExportRunner } = {},
 ) {
@@ -121,8 +211,17 @@ export function createVariantExporter(
       const embedded = request.settings.mode === 'embedded' || request.settings.mode === 'both';
       let burnSrt: string | null = null;
       if (embedded) {
-        burnSrt = join(request.outputDirectory, `.${context.attemptId}.embedded.srt`);
-        await writeFile(burnSrt, serializeSrt(request.captions!), { mode: 0o600, flag: 'wx' });
+        burnSrt = join(
+          request.outputDirectory,
+          `.${context.attemptId}.embedded.${request.dynamic ? 'ass' : 'srt'}`,
+        );
+        await writeFile(
+          burnSrt,
+          request.dynamic
+            ? serializeDynamicAss(request.captions!, request.dynamic)
+            : serializeSrt(request.captions!),
+          { mode: 0o600, flag: 'wx' },
+        );
         const partial = join(request.outputDirectory, `.${context.attemptId}.video.partial.mp4`);
         const style = request.settings.style;
         const forceStyle = assStyle(style, request.frameHeight);
@@ -135,7 +234,9 @@ export function createVariantExporter(
             '-i',
             request.videoPath,
             '-vf',
-            `subtitles=${escapedSubtitlePath(burnSrt)}:force_style='${forceStyle}'`,
+            request.dynamic
+              ? `subtitles=${escapedSubtitlePath(burnSrt)}`
+              : `subtitles=${escapedSubtitlePath(burnSrt)}:force_style='${forceStyle}'`,
             '-c:v',
             'libx264',
             '-c:a',

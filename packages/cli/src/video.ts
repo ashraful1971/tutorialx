@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
-import { deriveCaptureScript } from '@tutorialx/adapters';
+import { deriveCaptureScript, type MusicMood, renderMusicBed } from '@tutorialx/adapters';
 import {
   canonicalJson,
   type JsonObject,
   type ProviderSelection,
   type WriterReport,
 } from '@tutorialx/contracts';
-import { detectLanguage, type WriterInput } from '@tutorialx/core';
+import { detectLanguage, stemOf, type WriterInput } from '@tutorialx/core';
 import { createActionService } from './actions.js';
 import { autoAspect, generateMusicBed } from './autopilot.js';
 import { jobDirectory } from './files.js';
@@ -71,8 +71,42 @@ export interface VideoCreateOptions {
   /** Brand color (#rrggbb) and name for title cards. */
   brandColor?: string;
   brandName?: string;
+  /** Mood for `music: 'auto'`; without it the plain ambient bed is used. */
+  musicMood?: MusicMood;
+  /** The full production crew (see docs/studio.md). Replaces the single writer. */
+  studio?: StudioHooks;
   log?: (line: string) => void;
   worker?: Partial<WorkerOptions>;
+}
+
+/** What `createVideo` needs from the crew, before and after the footage exists. */
+export interface StudioHooks {
+  /** Evidence and material in, accepted production out; null stops before anything is produced. */
+  prepare(context: {
+    writerInput: WriterInput;
+    assetPaths: Record<string, string>;
+  }): Promise<StudioPlan | null>;
+  /** Called once the job has an approved plan, so that a later run can resume or revise it. */
+  started(jobId: string): Promise<void>;
+  /** Judge the reviewed cut. Returns revised scenes, or null to deliver. */
+  reviewCut(context: { jobDirectory: string; jobId: string }): Promise<{
+    scenes: JsonObject[];
+    note: string;
+  } | null>;
+}
+
+export interface StudioPlan {
+  writerInput: WriterInput;
+  title: string;
+  audience: string;
+  aspect: 'landscape' | 'portrait' | 'both';
+  /** The look's main colour, for captions and other marks outside the designed scenes. */
+  accent: string;
+  music: MusicMood | 'none';
+  pronunciations: Record<string, string>;
+  captureNarration: Record<string, string>;
+  scenes(variantIds: string[], evidenceIds: ReadonlySet<string>): JsonObject[];
+  report: WriterReport;
 }
 
 export interface VideoCreateResult {
@@ -319,13 +353,6 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
     pages = derived.pages;
     decisions.push(...derived.notes);
   }
-  const autoMusic = options.music === 'auto';
-  const musicFile = autoMusic
-    ? await generateMusicBed(join(workspace, 'generated'))
-    : options.music
-      ? resolve(options.music)
-      : (audio[0]?.path ?? null);
-  if (autoMusic) decisions.push('Music: synthesized a quiet ambient bed (--music auto).');
   const evidenceSources = used.filter((material) =>
     ['image', 'text', 'file'].includes(material.kind),
   );
@@ -347,19 +374,11 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       : kokoroModelDir
         ? 'kokoro'
         : 'espeak-ng');
-  const aspect =
-    !options.aspect || options.aspect === 'auto' ? autoAspect(options.topic) : options.aspect;
   if (!options.voice) decisions.push(`Voice: ${voiceChoice} (default; pass --voice to change).`);
   if (!options.language)
     decisions.push(`Language: ${language} (detected from the topic/materials).`);
-  if (!options.aspect || options.aspect === 'auto')
-    decisions.push(`Aspect: ${aspect} (from the topic wording).`);
-  const variants = (aspect === 'both' ? ['landscape', 'portrait'] : [aspect]).map(
-    (name) => VARIANTS[name]!,
-  );
-
   // The research pack the writer may cite: brief, supplied materials, explored pages.
-  const writerInput: WriterInput = {
+  let writerInput: WriterInput = {
     title: options.title ?? options.topic,
     topic: options.topic,
     audience: options.audience ?? 'General viewers',
@@ -408,12 +427,75 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       extract: clip(`${page.title}. ${page.text}`, 4000),
     });
 
+  let prepared: StudioPlan | null = null;
+  if (options.studio) {
+    prepared = await options.studio.prepare({
+      writerInput,
+      assetPaths: Object.fromEntries(
+        evidenceSources
+          .filter((material) => material.kind === 'image')
+          .map((material) => [stemOf(material.name), material.path]),
+      ),
+    });
+    if (!prepared)
+      return {
+        status: 'waiting',
+        jobId: '',
+        workspace,
+        jobDirectory: '',
+        packages: [],
+        message: 'The plan is ready for your approval.',
+        reviewBriefs: [],
+        writer: null,
+        decisions,
+      };
+    writerInput = prepared.writerInput;
+  }
+  const title = prepared?.title ?? options.title ?? options.topic;
+  const audience = prepared?.audience ?? options.audience ?? 'General viewers';
+  const aspect =
+    prepared?.aspect ??
+    (!options.aspect || options.aspect === 'auto' ? autoAspect(options.topic) : options.aspect);
+  if (!prepared && (!options.aspect || options.aspect === 'auto'))
+    decisions.push(`Aspect: ${aspect} (from the topic wording).`);
+  const variants = (aspect === 'both' ? ['landscape', 'portrait'] : [aspect]).map((name) =>
+    // Designed scenes are drawn for full HD.
+    prepared
+      ? {
+          ...VARIANTS[name]!,
+          width: name === 'portrait' ? 1080 : 1920,
+          height: name === 'portrait' ? 1920 : 1080,
+        }
+      : VARIANTS[name]!,
+  );
+  const mood = prepared?.music ?? options.musicMood ?? null;
+  const autoMusic = options.music === 'auto' && mood !== 'none';
+  let musicFile: string | null = null;
+  if (autoMusic && mood) {
+    await mkdir(join(workspace, 'generated'), { recursive: true });
+    musicFile = join(workspace, 'generated', `music_${mood}.wav`);
+    await writeFile(musicFile, renderMusicBed(mood));
+    decisions.push(`Music: composed a ${mood} bed for this video.`);
+  } else if (autoMusic) {
+    musicFile = await generateMusicBed(join(workspace, 'generated'));
+    decisions.push('Music: synthesized a quiet ambient bed (--music auto).');
+  } else if (options.music && options.music !== 'auto') musicFile = resolve(options.music);
+  else if (mood !== 'none') musicFile = audio[0]?.path ?? null;
+
   let drafts: Draft[];
   let writerRun: Awaited<ReturnType<typeof writeScript>> | null = null;
   let writerReport: WriterReport | null = null;
   let captureNarration: Record<string, string> = {};
   let pronunciations: Record<string, string> = {};
-  if (options.planFile) {
+  if (prepared) {
+    writerReport = prepared.report;
+    pronunciations = prepared.pronunciations;
+    captureNarration = prepared.captureNarration;
+    drafts = prepared.scenes(
+      variants.map((variant) => String(variant.id)),
+      new Set(writerInput.evidence.map((item) => item.id)),
+    ) as unknown as Draft[];
+  } else if (options.planFile) {
     const parsed = JSON.parse(await readFile(resolve(options.planFile), 'utf8')) as unknown;
     const list = Array.isArray(parsed) ? parsed : (parsed as { scenes?: unknown }).scenes;
     if (!Array.isArray(list)) throw new Error('--plan must be a JSON array of scene plans.');
@@ -543,7 +625,9 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       action,
       params,
       expectedRevision: revision,
-      idempotencyKey: key ? idKey(`${workspace}:${key}`) : null,
+      idempotencyKey: key
+        ? idKey(`${workspace}:${params.jobId ? `${String(params.jobId)}:` : ''}${key}`)
+        : null,
     });
     if (response.status === 'error')
       throw new Error(
@@ -590,14 +674,21 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
   const overrides: JsonObject = {
     variants,
     voice: { mode: 'synthesize', voiceId, pace: 1, tone: '', pronunciations },
-    captions: { mode: 'both', formats: ['srt', 'vtt'], language },
+    captions: {
+      // Designed landscape frames stay clean and carry a subtitle track; phones get captions on screen.
+      mode: prepared && aspect === 'landscape' ? 'sidecar' : 'both',
+      formats: ['srt', 'vtt'],
+      language,
+    },
     providers: { voice: provider as unknown as JsonObject },
     policy,
-    ...(options.brandColor || options.brandName
+    ...(options.brandColor || options.brandName || prepared
       ? {
           brand: {
             ...(options.brandName ? { name: options.brandName } : {}),
-            ...(options.brandColor ? { primaryColor: options.brandColor } : {}),
+            ...(prepared || options.brandColor
+              ? { primaryColor: prepared?.accent ?? options.brandColor! }
+              : {}),
           },
         }
       : {}),
@@ -609,19 +700,22 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
             ducking: true,
           },
         }
-      : {}),
+      : prepared
+        ? { audio: { music: { enabled: false }, effects: true, ducking: false } }
+        : {}),
   };
   const topic = options.topic;
   const created = await act(
     'job.create',
     {
-      title: options.title ?? topic,
+      title: title.slice(0, 200),
       topic,
-      audience: options.audience ?? 'General viewers',
+      audience,
       overrides,
     },
     null,
-    `create:${sha({ topic, overrides, narrationCharacters })}`,
+    // A crew resumes a job by its recorded id, so each creation is a new job.
+    `create:${sha({ topic, overrides, narrationCharacters })}${prepared ? `:${Date.now()}` : ''}`,
   );
   const jobId = String(created.jobId);
   let revision = Number(created.revision);
@@ -702,6 +796,19 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       `${page.title}. ${page.text}`,
     );
   }
+  // Researched facts that passed the fact check, each registered with its source.
+  for (const item of writerInput.evidence.filter((entry) =>
+    entry.id.startsWith('evidence_fact_'),
+  )) {
+    if (evidences.some((entry) => entry.id === item.id)) continue;
+    const source = await register(`research:${item.id}`, {
+      kind: 'text',
+      text: item.extract.slice(0, 20_000),
+    });
+    makeEvidence(item.id, source, item.claim, item.extract);
+  }
+  // The plan's digest covers the evidence in this order.
+  evidences.sort((a, b) => String(a.id).localeCompare(String(b.id)));
   if (musicFile && !materials.some((material) => material.path === musicFile)) {
     const target = join(mediaDirectory, musicName!);
     await copyFile(musicFile, target);
@@ -798,8 +905,59 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
     ).revision,
   );
   log(`Plan approved: ${scenes.length} scene(s), ${narrationCharacters} narration characters.`);
-  let currentScenes = scenes;
-  let planRevision = 1;
+  await options.studio?.started(jobId);
+  return produceJob({
+    workspace,
+    jobId,
+    service,
+    act,
+    variantIds: variants.map((variant) => String(variant.id)),
+    reviewerMode,
+    log,
+    plan: plan as unknown as ProducedPlan,
+    decisions,
+    writer: writerReport,
+    ...(options.worker ? { worker: options.worker } : {}),
+    ...(options.studio ? { studio: options.studio } : {}),
+  });
+}
+
+type Act = (
+  action: string,
+  params: JsonObject,
+  revision?: number | null,
+  key?: string | null,
+) => Promise<JsonObject>;
+
+export interface ProducedPlan extends JsonObject {
+  revision: number;
+  scenes: JsonObject[];
+  limitations: string[];
+}
+
+export interface ProduceJobOptions {
+  workspace: string;
+  jobId: string;
+  service: ReturnType<typeof createActionService>;
+  act: Act;
+  variantIds: string[];
+  reviewerMode: 'local' | 'external';
+  log: (line: string) => void;
+  /** The latest approved plan. */
+  plan: ProducedPlan;
+  /** Start from changed scenes instead of the approved ones. */
+  change?: { scenes: JsonObject[]; note: string };
+  decisions: string[];
+  writer: WriterReport | null;
+  worker?: Partial<WorkerOptions>;
+  studio?: Pick<StudioHooks, 'reviewCut'>;
+}
+
+/** Produce, review, repair and deliver a job whose plan is approved. */
+export async function produceJob(options: ProduceJobOptions): Promise<VideoCreateResult> {
+  const { workspace, jobId, service, act, reviewerMode, log, plan, decisions } = options;
+  let currentScenes = plan.scenes;
+  let planRevision = plan.revision;
   let repairRounds = 0;
   const reviseWith = async (next: JsonObject[], note: string) => {
     planRevision += 1;
@@ -857,13 +1015,13 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       ) as {
         manifestIds: string[];
       };
-      for (const variant of variants) {
+      for (const variantId of options.variantIds) {
         for (const id of pointer.manifestIds) {
-          const folder = join(directory, 'output', String(variant.id), id);
+          const folder = join(directory, 'output', variantId, id);
           const files = await readdir(folder).catch(() => null);
           if (files)
             packages.push({
-              variantId: String(variant.id),
+              variantId,
               directory: folder,
               video: join(folder, 'video.mp4'),
               files,
@@ -879,13 +1037,14 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       packages,
       message,
       reviewBriefs,
-      writer: writerReport,
+      writer: options.writer,
       decisions,
     };
   };
 
+  if (options.change) await reviseWith(options.change.scenes, options.change.note);
   await request('job.run');
-  for (let round = 0; round < 8; round++) {
+  for (let round = 0; round < 10; round++) {
     const ran = await runWorker(workerOptions, 'once');
     const outcome = ran.handled[0]?.outcome;
     const state = await status();
@@ -926,6 +1085,16 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
         log(note);
         decisions.push(note);
         await reviseWith(fix.scenes, note);
+        await request('job.run');
+        continue;
+      }
+    }
+    if (outcomes.every((item) => item.outcome === 'pass') && options.studio) {
+      const verdict = await options.studio.reviewCut({ jobDirectory: directory, jobId });
+      if (verdict) {
+        log(verdict.note);
+        decisions.push(verdict.note);
+        await reviseWith(verdict.scenes, verdict.note);
         await request('job.run');
         continue;
       }

@@ -38,6 +38,7 @@ export * from './skill-actions.js';
 export * from './skill-installation.js';
 export * from './source-registration.js';
 export * from './sources.js';
+export * from './studio.js';
 export * from './timeline.js';
 export * from './workflow.js';
 export * from './workspace.js';

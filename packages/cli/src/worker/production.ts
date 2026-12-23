@@ -5,6 +5,7 @@ import {
   createMediaFinalizer,
   createVariantExporter,
   probeMediaFile,
+  renderSoundEffects,
   writeCompositionProject,
 } from '@tutorialx/adapters';
 import {
@@ -19,11 +20,18 @@ import {
   type Timeline,
   timelineSchema,
 } from '@tutorialx/contracts';
-import { evaluateTechnicalQuality } from '@tutorialx/core';
+import {
+  compileMotionScene,
+  cueSeconds,
+  evaluateTechnicalQuality,
+  motionClock,
+  motionSceneOf,
+} from '@tutorialx/core';
 import { captureStage } from './capture.js';
 import { captureNodes, layoutFor, transitionNode } from './overlays.js';
 import { runProcess } from './process.js';
 import { deliverStage, qualityProfileFor, reviewStage } from './review.js';
+import { renderByScene, rendersByScene } from './scene-render.js';
 import { speechStage } from './speech.js';
 import {
   type CaptureResult,
@@ -104,12 +112,18 @@ function neededAssets(environment: StageEnvironment) {
   for (const scene of environment.plan.scenes) {
     const kind = scene.visual.kind;
     if (kind === 'image' || kind === 'video') visual.set(scene.visual.assetId, kind);
-    else if (kind === 'custom')
+    else if (kind === 'custom') {
+      const motion = motionSceneOf(scene.visual);
+      if (motion) {
+        for (const assetId of motion.assetIds) visual.set(assetId, 'image');
+        continue;
+      }
       throw new StageFailure(
         'CUSTOM_VISUAL_UNSUPPORTED',
         `Scene ${scene.id} uses a custom visual provider.`,
         'policy',
       );
+    }
   }
   return visual;
 }
@@ -299,7 +313,7 @@ function sceneNodes(
   scene: PlanRevision['scenes'][number],
   timing: SceneTiming,
   ingestResult: IngestResult,
-  variant: { width: number; height: number },
+  variant: { id: string; width: number; height: number },
 ): CompositionNode[] {
   const base = {
     sceneId: scene.id,
@@ -364,6 +378,48 @@ function sceneNodes(
       capture,
       layout: layoutFor(variant, capture, visual.focus),
     });
+  }
+  const motion = motionSceneOf(visual);
+  if (motion) {
+    const layout = motion.layouts[variant.id];
+    if (!layout)
+      throw new StageFailure(
+        'MOTION_LAYOUT_MISSING',
+        `Scene ${scene.id} has no design for ${variant.id}.`,
+      );
+    const id = `node_${scene.id}`;
+    const compiled = compileMotionScene(layout, { rootId: id, assetIds: motion.assetIds });
+    if (!compiled.ok)
+      throw new StageFailure(
+        'MOTION_MARKUP_REJECTED',
+        `Scene ${scene.id}: ${compiled.issues.slice(0, 4).join(' ')}`,
+        'policy',
+      );
+    const clock = motionClock(motion.cues, {
+      durationSeconds: (timing.endUs - timing.startUs) / 1_000_000,
+      words: ingestResult.narration[scene.id]?.words ?? [],
+    });
+    return [
+      {
+        ...base,
+        id,
+        kind: 'markup',
+        html: layout.html,
+        css: layout.css,
+        assets: Object.fromEntries(
+          motion.assetIds.map((assetId) => [assetId, ingestResult.assets[assetId]!.artifactId]),
+        ),
+        variables: {
+          ...motion.variables,
+          ...Object.fromEntries(
+            Object.entries(clock).map(([name, value]) => [
+              `--${name.replaceAll('_', '-').toLowerCase()}`,
+              `${value.toFixed(3)}s`,
+            ]),
+          ),
+        },
+      },
+    ];
   }
   throw new StageFailure(
     'VISUAL_UNSUPPORTED',
@@ -450,6 +506,8 @@ const timelineStage: StageDefinition = {
               : `generated_${scene.id}`;
         if (visual.kind === 'image' || visual.kind === 'video' || recorded)
           assetIds.add(artifactId);
+        for (const assetId of motionSceneOf(visual)?.assetIds ?? [])
+          assetIds.add(ingestResult.assets[assetId]!.artifactId);
         clips.push({
           id: `clip_visual_${scene.id}`,
           sceneId: scene.id,
@@ -544,7 +602,7 @@ const timelineStage: StageDefinition = {
         template: {
           id: 'builtin_static',
           version: '1.0.0',
-          digest: sha256('tutorialx-composition-html-1'),
+          digest: sha256('tutorialx-composition-html-2'),
         },
         variant: {
           id: variant.id,
@@ -602,6 +660,7 @@ const renderStage: StageDefinition = {
       ingest: sha256(canonicalJson(environment.upstream.ingest ?? {})),
       capture: sha256(canonicalJson(environment.upstream.capture ?? {})),
       renderer: 'hyperframes@0.9.70',
+      composition: 'tutorialx-composition-html-2',
       renderConfig: json(environment.settings.providers.renderer.config),
     });
   },
@@ -669,15 +728,12 @@ const renderStage: StageDefinition = {
           );
         assetPaths[recorded.assetId] = target;
       }
-      await writeCompositionProject(directory, {
-        graph,
-        assetPaths,
-        theme: {
-          brandName: environment.settings.brand.name,
-          primaryColor: environment.settings.brand.primaryColor,
-          fontFamily: 'Inter',
-        },
-      });
+      const theme = {
+        brandName: environment.settings.brand.name,
+        primaryColor: environment.settings.brand.primaryColor,
+        fontFamily: 'Inter',
+      };
+      await writeCompositionProject(directory, { graph, assetPaths, theme });
       const cli = environment.tools.hyperframes;
       const check = await runProcess(
         cli.executable,
@@ -700,27 +756,45 @@ const renderStage: StageDefinition = {
       const quality =
         (environment.settings.providers.renderer.config as { quality?: string }).quality ??
         'standard';
-      const rendered = await runProcess(
-        cli.executable,
-        [
-          ...cli.prefixArgs,
-          'render',
+      if (rendersByScene(graph))
+        await renderByScene({
+          graph,
+          scenes: timelineResult.scenes,
+          assetPaths,
+          theme,
           directory,
-          '--output',
+          cache: join(environment.jobDirectory, 'work', 'scene-renders'),
           output,
-          '--fps',
-          String(fps),
-          '--quality',
+          fps,
           quality,
-        ],
-        { signal: environment.signal, cwd: directory },
-      );
-      if (rendered.exitCode !== 0)
-        throw new StageFailure(
-          'HYPERFRAMES_RENDER_FAILED',
-          `HyperFrames render failed: ${(rendered.stderr || rendered.stdout).slice(-1500)}`,
-          'transient',
+          hyperframes: cli,
+          ffmpeg: environment.tools.ffmpeg,
+          ffprobe: environment.tools.ffprobe,
+          signal: environment.signal,
+        });
+      else {
+        const rendered = await runProcess(
+          cli.executable,
+          [
+            ...cli.prefixArgs,
+            'render',
+            directory,
+            '--output',
+            output,
+            '--fps',
+            String(fps),
+            '--quality',
+            quality,
+          ],
+          { signal: environment.signal, cwd: directory },
         );
+        if (rendered.exitCode !== 0)
+          throw new StageFailure(
+            'HYPERFRAMES_RENDER_FAILED',
+            `HyperFrames render failed: ${(rendered.stderr || rendered.stdout).slice(-1500)}`,
+            'transient',
+          );
+      }
       const media = await probeMediaFile(output, {
         ffprobePath: environment.tools.ffprobe,
         signal: environment.signal,
@@ -734,6 +808,35 @@ const renderStage: StageDefinition = {
     return { files, result: json(result) };
   },
 };
+
+/** Sound cues the design asked for, placed on the measured clock. */
+function soundEvents(
+  environment: StageEnvironment,
+  timeline: TimelineResult,
+  ingestResult: IngestResult,
+) {
+  return environment.plan.scenes.flatMap((scene, index) => {
+    const motion = motionSceneOf(scene.visual);
+    const timing = timeline.scenes[index]!;
+    if (!motion) return [];
+    const clock = motionClock(motion.cues, {
+      durationSeconds: (timing.endUs - timing.startUs) / 1_000_000,
+      words: ingestResult.narration[scene.id]?.words ?? [],
+    });
+    return motion.sounds.flatMap((sound) => {
+      const at = cueSeconds(clock, sound.at);
+      return at === null ? [] : [{ at: timing.startUs / 1_000_000 + at, kind: sound.kind }];
+    });
+  });
+}
+
+/** Phone-first designed videos get large, word-highlighted captions instead of a subtitle bar. */
+const usesDynamicCaptions = (
+  environment: StageEnvironment,
+  variant: { width: number; height: number },
+) =>
+  variant.height > variant.width &&
+  environment.plan.scenes.some((scene) => motionSceneOf(scene.visual) !== null);
 
 const finalizeStage: StageDefinition = {
   id: 'finalize',
@@ -839,6 +942,40 @@ const finalizeStage: StageDefinition = {
         );
       audioPath = mixed;
     }
+    if (audioPath && environment.settings.audio.effects) {
+      const events = soundEvents(environment, timelineResult, ingestResult);
+      if (events.length) {
+        const effects = join(directory, 'effects.wav');
+        await writeFile(effects, renderSoundEffects(events, timelineResult.durationUs / 1_000_000));
+        const mixed = join(directory, 'effects-mix.wav');
+        const mixRun = await runProcess(
+          environment.tools.ffmpeg,
+          [
+            '-hide_banner',
+            '-nostdin',
+            '-y',
+            '-i',
+            audioPath,
+            '-i',
+            effects,
+            '-filter_complex',
+            '[0:a]aresample=48000,aformat=channel_layouts=stereo[a];[1:a]aresample=48000,aformat=channel_layouts=stereo[b];[a][b]amix=inputs=2:normalize=0:duration=first[out]',
+            '-map',
+            '[out]',
+            '-c:a',
+            'pcm_s16le',
+            mixed,
+          ],
+          { signal: environment.signal },
+        );
+        if (mixRun.exitCode !== 0)
+          throw new StageFailure(
+            'AUDIO_MIX_FAILED',
+            `Sound effect mixing failed: ${mixRun.stderr.slice(-800)}`,
+          );
+        audioPath = mixed;
+      }
+    }
     for (const variant of environment.settings.variants) {
       const variantDirectory = join(directory, variant.id);
       await mkdir(variantDirectory, { recursive: true });
@@ -869,6 +1006,15 @@ const finalizeStage: StageDefinition = {
           settings: environment.settings.captions,
           thumbnail: variant.thumbnail,
           frameHeight: variant.height,
+          ...(usesDynamicCaptions(environment, variant)
+            ? {
+                dynamic: {
+                  width: variant.width,
+                  height: variant.height,
+                  highlight: environment.settings.brand.primaryColor,
+                },
+              }
+            : {}),
         },
         {
           operationId: `finalize_${variant.id}`,

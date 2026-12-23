@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { open } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
   type ActionResponse,
@@ -9,7 +9,9 @@ import {
 } from '@tutorialx/contracts';
 import { createActionService, MAX_REQUEST_BYTES } from './actions.js';
 import { createMcpServer } from './mcp.js';
-import { createVideo, finishVideo, type VideoVoice } from './video.js';
+import { runAutopilot } from './studio/autopilot.js';
+import { approveVideo, type MakeVideoResult, makeVideo, reviseVideo } from './studio/index.js';
+import { createVideo, finishVideo, type VideoCreateOptions, type VideoVoice } from './video.js';
 import { runWorker } from './worker/engine.js';
 
 export interface CommandIO {
@@ -41,6 +43,14 @@ const VIDEO_FLAGS = [
   '--target-seconds',
   '--brand-color',
   '--brand-name',
+  '--crew',
+  '--crew-budget-usd',
+  '--checkpoint',
+  '--feedback',
+  '--house-style',
+  '--queue',
+  '--output',
+  '--max',
 ];
 const help = `TutorialX foundation commands\n\n\
 tutorialx init [--input FILE] [--json]\n\
@@ -52,6 +62,11 @@ tutorialx source create|inspect|list --input FILE [--json]\n\
 tutorialx action --input REQUEST.json [--json]\n\
 tutorialx mcp serve [--workspace DIRECTORY] [--role ROLE]   (optional stdio MCP server)\n\n\
 tutorialx worker run [--once|--watch] [--lease-ms N] [--stage-lease-ms N] [--workspace DIR]\n\n\
+tutorialx video make --topic TEXT [--materials PATH[,PATH...]] [--checkpoint plan] [--crew auto|anthropic|claude-cli]\n\
+    [--crew-budget-usd N] [--house-style FILE] [other video options]   (one request -> finished video, full crew)\n\
+tutorialx video approve [--feedback TEXT] [--workspace DIR]   (accept a storyboard made with --checkpoint plan)\n\
+tutorialx video revise --feedback TEXT [--workspace DIR]   (change a video in your own words)\n\
+tutorialx video autopilot --queue FILE --output DIR [--max N]   (work through a list of topics; safe for cron)\n\
 tutorialx video create --topic TEXT [--materials PATH[,PATH...]] [--voice espeak-ng|kokoro|chatterbox|google]\n\
     [--workspace DIR] [--title T] [--audience A] [--tone friendly|professional|technical|energetic]\n\
     [--writer auto|offline|anthropic|claude-cli|command:PROGRAM ARGS] [--no-editorial-review]\n\
@@ -213,8 +228,68 @@ export async function runCommand(
         io.stdout(`${JSON.stringify({ apiVersion: 1, status: 'ok', data: summary })}\n`);
         return summary.handled.some((item) => item.outcome === 'failed') ? 1 : 0;
       }
-      if (words[1] !== 'create' || words.length !== 2)
-        throw new Error('Use: tutorialx video create --topic TEXT --materials PATH.');
+      const crewOptions = async () => {
+        const budget = flags.get('--crew-budget-usd');
+        if (budget !== undefined && !(Number(budget) > 0))
+          throw new Error('--crew-budget-usd must be a positive number.');
+        return {
+          log,
+          ...(flags.has('--crew') ? { crew: flags.get('--crew')! } : {}),
+          ...(budget !== undefined ? { crewBudgetUsd: Number(budget) } : {}),
+        };
+      };
+      const report = (result: MakeVideoResult) => {
+        io.stdout(
+          jsonMode
+            ? `${JSON.stringify({ apiVersion: 1, status: 'ok', data: result })}\n`
+            : `${result.understood ? `${result.understood}\n` : ''}${result.message}\n${result.deliverables.map((path) => `  ${path}\n`).join('')}Read this first: ${result.overview}\n`,
+        );
+        // Waiting for approval is the expected end of a checkpoint run.
+        return result.status === 'finished' || (result.status === 'waiting' && !result.jobId)
+          ? 0
+          : 1;
+      };
+      if (words.length !== 2) throw new Error('Use one video subcommand.');
+      if (words[1] === 'approve' || words[1] === 'revise') {
+        const feedback = flags.get('--feedback');
+        const shared = { workspace: projectDirectory, ...(await crewOptions()) };
+        if (words[1] === 'approve')
+          return report(await approveVideo({ ...shared, ...(feedback ? { feedback } : {}) }));
+        if (!feedback) throw new Error('Pass --feedback "what to change".');
+        return report(
+          await reviseVideo({
+            ...shared,
+            feedback,
+            checkpoint: flags.get('--checkpoint') === 'plan',
+          }),
+        );
+      }
+      if (words[1] === 'autopilot') {
+        const queue = flags.get('--queue');
+        const output = flags.get('--output');
+        if (!queue || !output) throw new Error('Pass --queue FILE and --output DIR.');
+        const max = Number(flags.get('--max') ?? 1);
+        if (!Number.isInteger(max) || max < 1) throw new Error('--max must be a whole number.');
+        const summary = await runAutopilot({
+          queue: resolve(cwd, queue),
+          output: resolve(cwd, output),
+          max,
+          ...(await crewOptions()),
+          ...(flags.has('--house-style')
+            ? { houseStyle: await readFile(resolve(cwd, flags.get('--house-style')!), 'utf8') }
+            : {}),
+          ...(flags.has('--brand-color') ? { brandColor: flags.get('--brand-color')! } : {}),
+          ...(flags.has('--brand-name') ? { brandName: flags.get('--brand-name')! } : {}),
+        });
+        io.stdout(
+          jsonMode
+            ? `${JSON.stringify({ apiVersion: 1, status: 'ok', data: summary })}\n`
+            : `Finished ${summary.finished.length}, failed ${summary.failed.length}, still waiting ${summary.remaining}.\n${summary.index}\n`,
+        );
+        return summary.failed.length ? 1 : 0;
+      }
+      if (words[1] !== 'create' && words[1] !== 'make')
+        throw new Error('Use: tutorialx video make|approve|revise|autopilot|create|finish.');
       const topic = flags.get('--topic');
       if (!topic) throw new Error('Pass --topic TEXT.');
       const voice = flags.get('--voice');
@@ -231,7 +306,7 @@ export async function runCommand(
         flag: string,
         map: (value: string) => V = (value) => value as unknown as V,
       ) => (flags.has(flag) ? { [key]: map(flags.get(flag)!) } : {});
-      const result = await createVideo({
+      const settings: VideoCreateOptions = {
         workspace: projectDirectory,
         topic,
         materials: (flags.get('--materials') ?? '')
@@ -264,7 +339,25 @@ export async function runCommand(
         ...optional('brandName', '--brand-name'),
         ...(flags.has('--no-editorial-review') ? { editorialReview: false } : {}),
         ...(flags.has('--capture-interactions') ? { captureInteractions: true } : {}),
-      });
+      };
+      if (words[1] === 'make') {
+        for (const flag of ['--plan', '--writer', '--reviewer'])
+          if (flags.has(flag)) throw new Error(`${flag} belongs to "video create".`);
+        const checkpoint = flags.get('--checkpoint');
+        if (checkpoint !== undefined && checkpoint !== 'plan')
+          throw new Error('--checkpoint must be plan.');
+        return report(
+          await makeVideo({
+            ...settings,
+            ...(await crewOptions()),
+            checkpoint: checkpoint === 'plan',
+            ...(flags.has('--house-style')
+              ? { houseStyle: await readFile(resolve(cwd, flags.get('--house-style')!), 'utf8') }
+              : {}),
+          }),
+        );
+      }
+      const result = await createVideo(settings);
       io.stdout(
         jsonMode
           ? `${JSON.stringify({ apiVersion: 1, status: 'ok', data: result })}\n`

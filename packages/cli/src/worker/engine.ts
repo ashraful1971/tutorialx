@@ -57,6 +57,7 @@ export interface WorkerSummary {
   handled: { jobId: string; request: string; outcome: string }[];
 }
 
+const REVISION_FREE_STAGES = new Set(['capture', 'speech']);
 const REQUESTS = ['run', 'resume', 'retry', 'check', 'export'] as const;
 type RequestKind = (typeof REQUESTS)[number];
 type Outcome = 'finished' | 'waiting' | 'failed' | 'cancelled' | 'blocked' | 'busy' | 'skipped';
@@ -424,7 +425,13 @@ export async function runWorker(
         } catch (error) {
           return failJob(jobId, null, stage, error);
         }
-        const inputDigest = sha({ stage: stage.id, plan: plan.revision, inputs });
+        // Recordings and narration depend only on their own inputs, so a revision that changes the
+        // visuals keeps them; every later stage is bound to the exact plan revision.
+        const inputDigest = sha({
+          stage: stage.id,
+          ...(REVISION_FREE_STAGES.has(stage.id) ? {} : { plan: plan.revision }),
+          inputs,
+        });
         const reusable = attemptsNow
           .filter(
             (attempt) =>

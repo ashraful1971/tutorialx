@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { audibleRangeUs, probeMediaFile, proportionalWords } from '@tutorialx/adapters';
 import {
   type ArtifactManifest,
@@ -209,14 +209,43 @@ export const speechStage: StageDefinition = {
         pronunciations: voice.pronunciations,
       };
       const context = contextFor(scene.id, '');
-      let result: Awaited<ReturnType<VoiceProvider['synthesize']>>;
-      try {
-        result = await provider.synthesize(request, context);
-      } catch (error) {
-        if (environment.signal.aborted) throw error;
-        throw failureFor(error, selection.id);
-      }
       const audioPath = join(directory, `${context.operationId}.wav`);
+      // Unchanged narration is never spoken (or billed) twice: takes are kept by request digest.
+      const take = join(
+        environment.jobDirectory,
+        'work',
+        'speech-takes',
+        sha256(
+          canonicalJson(
+            json({
+              request,
+              provider: provider.descriptor.id,
+              version: provider.descriptor.version,
+              config: selection.config,
+            }),
+          ),
+        ),
+      );
+      let result: Awaited<ReturnType<VoiceProvider['synthesize']>>;
+      const kept = await readFile(`${take}.json`, 'utf8').then(
+        (text) => JSON.parse(text) as typeof result,
+        () => null,
+      );
+      if (kept) {
+        await mkdir(directory, { recursive: true });
+        await copyFile(`${take}.wav`, audioPath);
+        result = { ...kept, actualUsdMicros: kept.actualUsdMicros === null ? null : 0 };
+      } else {
+        try {
+          result = await provider.synthesize(request, context);
+        } catch (error) {
+          if (environment.signal.aborted) throw error;
+          throw failureFor(error, selection.id);
+        }
+        await mkdir(dirname(take), { recursive: true });
+        await copyFile(audioPath, `${take}.wav`);
+        await writeFile(`${take}.json`, JSON.stringify(result));
+      }
       const media = await probeMediaFile(audioPath, {
         ffprobePath: environment.tools.ffprobe,
         signal: environment.signal,

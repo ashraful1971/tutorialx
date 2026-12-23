@@ -77,6 +77,9 @@ Known gaps and honest limits (also in `docs/full-video.md`):
    self-hosted cloud setup).
 7. **Optional UI.** Plan approval and final-cut feedback page.
 
+> Update: steps 2 to 6 are built as `video make`, `video revise` and `video autopilot`; see
+> [studio.md](studio.md). Still open: a GPU voice worker and an approval page (step 7).
+
 ## Working rules
 
 - Follow `AGENTS.md`: commit as `Md. Ashraful <ashraful.coder@gmail.com>` (repo-local config), commit

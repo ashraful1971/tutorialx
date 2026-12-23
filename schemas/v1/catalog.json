@@ -12131,6 +12131,91 @@
                   "position"
                 ],
                 "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "sceneId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                  },
+                  "layer": {
+                    "type": "integer",
+                    "minimum": -1000,
+                    "maximum": 1000
+                  },
+                  "range": {
+                    "type": "object",
+                    "properties": {
+                      "startUs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "endUs": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "startUs",
+                      "endUs"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "kind": {
+                    "type": "string",
+                    "const": "markup"
+                  },
+                  "html": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 60000
+                  },
+                  "css": {
+                    "type": "string",
+                    "maxLength": 60000
+                  },
+                  "assets": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9_-]{0,127}$"
+                    }
+                  },
+                  "variables": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "pattern": "^--[a-z][a-z0-9-]{0,40}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9#.,%'\" _-]{1,200}$"
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "sceneId",
+                  "layer",
+                  "range",
+                  "kind",
+                  "html",
+                  "css",
+                  "assets",
+                  "variables"
+                ],
+                "additionalProperties": false
               }
             ]
           }
@@ -50660,7 +50745,7 @@
         },
         "supportedPrimitives": {
           "minItems": 1,
-          "maxItems": 12,
+          "maxItems": 13,
           "type": "array",
           "items": {
             "type": "string",
@@ -50676,7 +50761,8 @@
               "cursor",
               "transition",
               "audio",
-              "captions"
+              "captions",
+              "markup"
             ]
           }
         },

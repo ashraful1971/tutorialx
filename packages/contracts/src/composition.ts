@@ -25,6 +25,7 @@ export const compositionPrimitiveSchema = z.enum([
   'transition',
   'audio',
   'captions',
+  'markup',
 ]);
 
 const nodeShape = {
@@ -138,6 +139,20 @@ export const compositionNodeSchema = z.discriminatedUnion('kind', [
     backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?$/),
     position: z.enum(['top', 'center', 'bottom']),
   }),
+  /** A designed scene: script-free, allow-listed HTML/SVG and CSS (see core `compileMotionScene`). */
+  z.strictObject({
+    ...nodeShape,
+    kind: z.literal('markup'),
+    html: z.string().min(1).max(60_000),
+    css: z.string().max(60_000),
+    /** Images the markup may show, by the asset id it names in `data-asset`. */
+    assets: z.record(idSchema, idSchema),
+    /** CSS custom properties set on the scene root: palette, fonts, and measured narration cues. */
+    variables: z.record(
+      z.string().regex(/^--[a-z][a-z0-9-]{0,40}$/),
+      z.string().regex(/^[A-Za-z0-9#.,%'" _-]{1,200}$/),
+    ),
+  }),
 ]);
 
 export const trustedTemplateSchema = z.strictObject({
@@ -146,7 +161,7 @@ export const trustedTemplateSchema = z.strictObject({
   digest: digestSchema,
   trusted: z.literal(true),
   source: z.strictObject({ kind: z.literal('builtin'), path: relativeArtifactPathSchema }),
-  supportedPrimitives: z.array(compositionPrimitiveSchema).min(1).max(12),
+  supportedPrimitives: z.array(compositionPrimitiveSchema).min(1).max(13),
   allowedFontFamilies: z.array(z.string().min(1).max(200)).max(100),
   maxNodes: positiveIntegerSchema.max(100_000),
 });
@@ -190,6 +205,14 @@ export const compositionGraphSchema = z
           path: ['nodes', index, 'artifactId'],
           message: 'Node references an unstaged asset.',
         });
+      if (node.kind === 'markup')
+        for (const artifactId of Object.values(node.assets))
+          if (!assetIds.has(artifactId))
+            context.addIssue({
+              code: 'custom',
+              path: ['nodes', index, 'assets'],
+              message: 'Node references an unstaged asset.',
+            });
       if ('sourceNodeId' in node && !nodeIds.has(node.sourceNodeId))
         context.addIssue({
           code: 'custom',

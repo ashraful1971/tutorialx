@@ -1,6 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { CompositionGraph, CompositionNode, FocusRegion } from '@tutorialx/contracts';
+import { compileMotionScene } from '@tutorialx/core';
+import { libraryFontFaces } from './font-library.js';
 
 export interface CompositionTheme {
   brandName: string;
@@ -57,6 +59,22 @@ function element(
     if (!path) throw new Error('COMPOSITION_ASSET_PATH_MISSING');
     return escapeHtml(path);
   };
+  if (node.kind === 'markup') {
+    // Re-validated at the render boundary: a plan is data, whoever wrote it.
+    const compiled = compileMotionScene(node, {
+      rootId: node.id,
+      assetIds: Object.keys(node.assets),
+      resolveAsset: (id) => input.assetPaths[node.assets[id]!] ?? '',
+    });
+    if (!compiled.ok)
+      throw new Error(`COMPOSITION_MARKUP_REJECTED: ${compiled.issues.slice(0, 4).join(' ')}`);
+    for (const id of Object.values(node.assets)) asset(id);
+    keyframes.push(compiled.css);
+    const variables = Object.entries(node.variables)
+      .map(([name, value]) => `${name}:${escapeHtml(value)};`)
+      .join('');
+    return `<section class="clip scene" ${attributes} style="${layer(node)}${variables}">${compiled.html}</section>`;
+  }
   if (node.kind === 'title')
     return `<section class="clip card ${node.align}" ${attributes} style="${layer(node)}"><h1>${escapeHtml(node.text)}</h1>${node.subtitle ? `<p class="sub">${escapeHtml(node.subtitle)}</p>` : ''}</section>`;
   if (node.kind === 'text')
@@ -78,13 +96,42 @@ function element(
   }
   if (node.kind === 'diagram') {
     const count = Math.max(1, node.nodes.length);
+    const tall = input.graph.variant.height > input.graph.variant.width;
+    const at = (index: number) => 8 + (84 / count) * (index + 0.5);
+    const step = Math.min(0.6, (clipSeconds * 0.6) / count);
+    const position = new Map(node.nodes.map((entry, index) => [entry.id, index]));
     const boxes = node.nodes
-      .map((entry, index) => {
-        const edge = node.edges.find((candidate) => candidate.from === entry.id);
-        return `<div class="node" style="left:${(100 / count) * index + 100 / count / 2}%"><b>${escapeHtml(entry.label)}</b>${edge?.label ? `<small>${escapeHtml(edge.label)}</small>` : ''}</div>`;
+      .map(
+        (entry, index) =>
+          `<div class="node" style="${tall ? `left:50%;top:${at(index)}%` : `left:${at(index)}%;top:50%;max-width:${(84 / count) * 0.72}%`};animation:tx-rise 0.5s cubic-bezier(.2,.8,.2,1) ${(index * step).toFixed(3)}s both"><b>${escapeHtml(entry.label)}</b></div>`,
+      )
+      .join('');
+    // Neighbours get a straight arrow between the boxes; longer links arc past them.
+    const links = node.edges
+      .map((edge) => {
+        const from = position.get(edge.from);
+        const to = position.get(edge.to);
+        if (from === undefined || to === undefined || from === to) return '';
+        const direction = to > from ? 1 : -1;
+        const gap = (84 / count) * 0.38;
+        const a = at(from) + direction * gap;
+        const b = at(to) - direction * gap;
+        const bend = Math.abs(to - from) === 1 ? 50 : 50 - 14 * Math.min(2, Math.abs(to - from));
+        const near = bend === 50 ? 50 : 40;
+        const path = tall
+          ? `M${near} ${a} Q${bend} ${(a + b) / 2} ${near} ${b}`
+          : `M${a} ${near} Q${(a + b) / 2} ${bend} ${b} ${near}`;
+        const delay = (Math.max(from, to) * step).toFixed(3);
+        const label = edge.label
+          ? `<small style="${tall ? `left:62%;top:${(a + b) / 2}%` : `left:${(a + b) / 2}%;top:${bend - 9}%`};animation:tx-fade-in 0.4s ${delay}s both">${escapeHtml(edge.label)}</small>`
+          : '';
+        const head = tall
+          ? `left:${near}%;top:${b}%;rotate:${direction > 0 ? 90 : -90}deg`
+          : `left:${b}%;top:${near}%;rotate:${direction > 0 ? 0 : 180}deg`;
+        return `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${path}" style="animation:tx-fade-in 0.4s ease-out ${delay}s both"/></svg><i class="head" style="${head};animation:tx-fade-in 0.2s ${(Number(delay) + 0.35).toFixed(3)}s both"></i>${label}`;
       })
       .join('');
-    return `<section class="clip diagram" ${attributes} style="${layer(node)}">${boxes}</section>`;
+    return `<section class="clip diagram" ${attributes} style="${layer(node)}">${links}${boxes}</section>`;
   }
   if (node.kind === 'callout')
     return `<section class="clip callout" ${attributes} style="${layer(node)}animation:tx-fade-in 0.25s ease-out both"><span style="left:${node.region.x * 100}%;top:${node.region.y * 100}%">${escapeHtml(node.text)}</span></section>`;
@@ -120,6 +167,10 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
   const { graph, theme } = input;
   const primary = color(theme.primaryColor);
   const family = font(theme.fontFamily) || 'sans-serif';
+  // Behind and between designed scenes the page and the transitions keep the video's own colours.
+  const look = graph.nodes.find((node) => node.kind === 'markup')?.variables;
+  const canvas = look?.['--bg'] ? color(look['--bg']) : '#f4f6fb';
+  const wipe = look?.['--accent'] ? color(look['--accent']) : primary;
   const nodes = [...graph.nodes].sort(
     (a, b) => a.range.startUs - b.range.startUs || a.layer - b.layer || (a.id < b.id ? -1 : 1),
   );
@@ -136,10 +187,12 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
   <head>
     <meta charset="utf-8" />
     <style>
+      ${libraryFontFaces(JSON.stringify(graph.nodes.map((node) => (node.kind === 'markup' ? [node.variables, node.css] : ''))))}
       * { box-sizing: border-box; }
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #f4f6fb; }
-      #root { position: relative; width: ${graph.variant.width}px; height: ${graph.variant.height}px; background: #f4f6fb; font-family: "${family}", Inter, Arial, sans-serif; color: #101828; overflow: hidden; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: ${canvas}; }
+      #root { position: relative; width: ${graph.variant.width}px; height: ${graph.variant.height}px; background: ${canvas}; font-family: "${family}", Inter, Arial, sans-serif; color: #101828; overflow: hidden; }
       .clip { position: absolute; inset: 0; }
+      .scene { overflow: hidden; container-type: size; background: var(--bg); color: var(--text); font-family: var(--body); }
       .card { display: flex; flex-direction: column; justify-content: center; padding: 8%; gap: 2.5%; background: linear-gradient(135deg, #f4f6fb 0%, #e3ebfb 100%); }
       .card.center { align-items: center; text-align: center; }
       .card.end { align-items: flex-end; text-align: right; }
@@ -152,13 +205,22 @@ export function renderCompositionDocument(input: CompositionDocumentInput): stri
       .mask { position: absolute; background: #98a2b3; }
       .diagram { background: #f4f6fb; }
       .diagram .node { position: absolute; top: 50%; transform: translate(-50%, -50%); min-width: 14%; padding: 2.4% 2.6%; border: 4px solid ${primary}; border-radius: 18px; background: #ffffff; text-align: center; font-size: ${Math.round(graph.variant.height * 0.04)}px; }
-      .diagram small { display: block; margin-top: 8px; color: #475467; font-size: 0.6em; }
+      .diagram svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .diagram path { fill: none; stroke: ${primary}; stroke-width: 5px; vector-effect: non-scaling-stroke; }
+      .diagram .head { position: absolute; width: 0; height: 0; translate: -70% -50%; border: 13px solid transparent; border-left: 22px solid ${primary}; border-right: 0; }
+      .diagram small { position: absolute; transform: translate(-50%, -50%); color: #344054; font-size: ${Math.round(graph.variant.height * 0.026)}px; font-weight: 600; white-space: nowrap; }
+      .card > * { animation: tx-rise-plain 0.6s cubic-bezier(.2,.8,.2,1) both; }
+      .card > :nth-child(2) { animation-delay: 0.25s; }
+      .frame img { animation: tx-settle 0.8s ease-out both; }
       .callout span { position: absolute; padding: 10px 18px; border-radius: 12px; background: ${primary}; color: #ffffff; font-size: ${Math.round(graph.variant.height * 0.034)}px; }
       .cursor { width: ${Math.round(graph.variant.height * 0.035)}px; height: ${Math.round(graph.variant.height * 0.035)}px; margin: 0; border-radius: 50%; background: #101828; border: 3px solid #ffffff; box-shadow: 0 2px 8px rgba(16,24,40,0.45); transform: translate(-50%, -50%); }
       .ripple { width: ${Math.round(graph.variant.height * 0.08)}px; height: ${Math.round(graph.variant.height * 0.08)}px; border-radius: 50%; border: 4px solid ${primary}; transform: translate(-50%, -50%); }
       .focus { border: 4px solid ${primary}; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(16,24,40,0.28); }
-      .transition { z-index: 4000; background: #f4f6fb; }
-      .transition.slide { background: ${primary}; }
+      .transition { z-index: 4000; background: ${canvas}; }
+      .transition.slide { background: ${wipe}; }
+      @keyframes tx-rise { from { opacity: 0; transform: translate(-50%, -20%); } to { opacity: 1; transform: translate(-50%, -50%); } }
+      @keyframes tx-rise-plain { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+      @keyframes tx-settle { from { opacity: 0; } to { opacity: 1; } }
       @keyframes tx-fade-in { from { opacity: 0; } to { opacity: 1; } }
       @keyframes tx-fade-out { from { opacity: 1; } to { opacity: 0; } }
       @keyframes tx-wipe { from { transform: translateX(0); } to { transform: translateX(100%); } }
