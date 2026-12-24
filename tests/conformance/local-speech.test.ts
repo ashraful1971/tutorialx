@@ -518,6 +518,12 @@ describe('chatterbox local provider', () => {
     seen.length = 0;
     await provider.synthesize({ ...request, voiceId: 'cloned' }, ctx);
     expect(seen[0]!.voiceSample).toBe(path);
+    expect(seen[0]!.accentBlend).toBe(0);
+    await build({ ...cloned, accentBlend: 0.35 }).synthesize(
+      { ...request, voiceId: 'cloned' },
+      { ...ctx, operationId: 'operation_blend' },
+    );
+    expect(seen[1]!.accentBlend).toBe(0.35);
     await expect(provider.synthesize({ ...request, voiceId: 'default' }, ctx)).rejects.toThrow(
       'VOICE_UNSUPPORTED',
     );
@@ -533,6 +539,9 @@ describe('chatterbox local provider', () => {
       'Invalid Chatterbox',
     );
     expect(() => build({ ...config, voiceSample: { path } })).toThrow('Invalid Chatterbox');
+    // An accent blend only means something for a cloned voice.
+    expect(() => build({ ...config, accentBlend: 0.35 })).toThrow('Invalid Chatterbox');
+    expect(() => build({ ...cloned, accentBlend: 2 })).toThrow('Invalid Chatterbox');
   });
 
   it('refuses controls it cannot honor instead of ignoring them', async () => {

@@ -63,6 +63,8 @@ export interface ChatterboxRunner {
       device: 'cpu' | 'cuda';
       /** Reference WAV to clone, or null for the built-in voice. */
       voiceSample: string | null;
+      /** 0 keeps the sample's pronunciation; higher moves it toward the built-in native speaker. */
+      accentBlend: number;
       outputPath: string;
     },
     signal: AbortSignal,
@@ -89,6 +91,7 @@ interface ChatterboxConfiguration {
   cfgWeight: number;
   /** The digest pins the recording, so replacing the file can never reuse audio in the old voice. */
   voiceSample: { path: string; sha256: string } | null;
+  accentBlend: number;
   maxDurationMs: number;
 }
 
@@ -101,6 +104,7 @@ const configurationKeys = [
   'exaggeration',
   'cfgWeight',
   'voiceSample',
+  'accentBlend',
   'maxDurationMs',
 ];
 
@@ -128,8 +132,12 @@ function configuration(value: JsonObject): ChatterboxConfiguration | null {
   const exaggeration = value.exaggeration;
   const cfgWeight = value.cfgWeight;
   const voiceSample = sampleConfiguration(value.voiceSample);
+  const accentBlend = value.accentBlend ?? 0;
   if (
     voiceSample === undefined ||
+    typeof accentBlend !== 'number' ||
+    !(accentBlend >= 0 && accentBlend <= 1) ||
+    (accentBlend > 0 && !voiceSample) ||
     Object.keys(value).some((key) => !configurationKeys.includes(key)) ||
     !Array.isArray(languages) ||
     languages.length === 0 ||
@@ -159,6 +167,7 @@ function configuration(value: JsonObject): ChatterboxConfiguration | null {
     exaggeration,
     cfgWeight,
     voiceSample,
+    accentBlend,
     maxDurationMs: Number(value.maxDurationMs),
   };
 }
@@ -200,6 +209,13 @@ function descriptor(config: ChatterboxConfiguration): ProviderDescriptor & { kin
           },
           required: ['path', 'sha256'],
           additionalProperties: false,
+        },
+        accentBlend: {
+          type: 'number',
+          minimum: 0,
+          maximum: 1,
+          description:
+            'How far a cloned voice pronounces like the built-in native speaker. 0 keeps its own accent.',
         },
         maxDurationMs: { type: 'integer', minimum: 1000, maximum: 3_600_000 },
       },
@@ -438,6 +454,7 @@ export function createChatterboxSpeechProvider(
             seed: seedFor(spokenText),
             device: config.device,
             voiceSample: config.voiceSample?.path ?? null,
+            accentBlend: config.accentBlend,
             outputPath,
           },
           signal,

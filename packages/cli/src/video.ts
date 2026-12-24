@@ -21,10 +21,17 @@ import {
 import { repairPlanScenes } from './repair.js';
 import { LOCAL_REVIEWER_ID, PLAN_REPAIRABLE_CODES, runLocalReviewer } from './reviewer.js';
 import { writerToScenes } from './scenes.js';
+import {
+  isNamedVoice,
+  NAMED_VOICES,
+  type NamedVoiceId,
+  namedVoicePath,
+  voiceSampleAt,
+} from './voices.js';
 import { runWorker, type WorkerOptions } from './worker/engine.js';
 import { type ResolvedWriter, resolveWriter, reviewScriptWithLlm, writeScript } from './writer.js';
 
-export type VideoVoice = 'espeak-ng' | 'kokoro' | 'chatterbox' | 'google';
+export type VideoVoice = 'espeak-ng' | 'kokoro' | 'chatterbox' | 'google' | NamedVoiceId;
 
 export interface VideoCreateOptions {
   workspace: string;
@@ -280,31 +287,38 @@ async function voiceSelection(
       provider: googleSpeechSelection({ languages: [language] }),
       voiceId: options.voiceId ?? `${language}-Neural2-C`,
     };
-  if (voice === 'chatterbox') {
+  if (voice === 'chatterbox' || isNamedVoice(voice)) {
     if (!chatterboxModelDir)
       throw new Error(
-        'The chatterbox voice needs --chatterbox-model-dir or TUTORIALX_CHATTERBOX_MODEL_DIR (see docs/local-speech.md).',
+        `The ${voice} voice needs --chatterbox-model-dir or TUTORIALX_CHATTERBOX_MODEL_DIR (see docs/local-speech.md).`,
       );
     if (language !== 'en-US')
-      throw new Error(`The chatterbox voice is English only; the language is ${language}.`);
+      throw new Error(`The ${voice} voice is English only; the language is ${language}.`);
+    if (isNamedVoice(voice)) {
+      const { name, ...delivery } = NAMED_VOICES[voice];
+      const path = namedVoicePath(voice);
+      return {
+        provider: chatterboxSelection({
+          modelDir: resolve(chatterboxModelDir),
+          ...delivery,
+          voiceSample: await voiceSampleAt(
+            path,
+            `The ${name} voice needs its private recording at ${path}. It is not in the repository; copy it there or set TUTORIALX_VOICES_DIR (see docs/local-speech.md).`,
+          ),
+        }),
+        voiceId: options.voiceId ?? 'cloned',
+      };
+    }
     const sample = options.voiceSample ?? process.env.TUTORIALX_CHATTERBOX_VOICE_SAMPLE;
     if (!sample)
       return {
         provider: chatterboxSelection({ modelDir: resolve(chatterboxModelDir) }),
         voiceId: options.voiceId ?? 'default',
       };
-    const path = resolve(sample);
-    const bytes = await readFile(path).catch(() => {
-      throw new Error(`The voice sample could not be read: ${path}`);
-    });
-    if (bytes.toString('latin1', 0, 4) !== 'RIFF')
-      throw new Error(
-        'The voice sample must be a WAV file. Convert it with runtimes/speech/chatterbox/try_voice.py (see docs/local-speech.md).',
-      );
     return {
       provider: chatterboxSelection({
         modelDir: resolve(chatterboxModelDir),
-        voiceSample: { path, sha256: createHash('sha256').update(bytes).digest('hex') },
+        voiceSample: await voiceSampleAt(resolve(sample)),
       }),
       voiceId: options.voiceId ?? 'cloned',
     };
@@ -397,6 +411,14 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
     throw new Error(
       `--voice-sample needs the chatterbox voice (an English video and --chatterbox-model-dir); this video would use ${voiceChoice}.`,
     );
+  // Resolved before any writing starts, so a missing model or recording fails at once.
+  const { provider, voiceId } = await voiceSelection(
+    options,
+    voiceChoice,
+    language,
+    kokoroModelDir,
+    chatterboxModelDir,
+  );
   if (!options.voice) decisions.push(`Voice: ${voiceChoice} (default; pass --voice to change).`);
   if (!options.language)
     decisions.push(`Language: ${language} (detected from the topic/materials).`);
@@ -600,13 +622,6 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
   }
   for (const target of mutationTargets) origins.add(originOf(target));
 
-  const { provider, voiceId } = await voiceSelection(
-    options,
-    voiceChoice,
-    language,
-    kokoroModelDir,
-    chatterboxModelDir,
-  );
   const hosted = voiceChoice === 'google';
   const priceMicros = hosted
     ? (provider.config as { usdMicrosPerMillionCharacters: number }).usdMicrosPerMillionCharacters

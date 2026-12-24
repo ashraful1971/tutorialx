@@ -105,6 +105,8 @@ export function chatterboxSelection(options: {
   cfgWeight?: number;
   /** Reference WAV to clone (voice id `cloned`); omit for the built-in voice. */
   voiceSample?: { path: string; sha256: string };
+  /** 0-1: how far the cloned voice pronounces like the built-in native speaker. Default 0. */
+  accentBlend?: number;
 }): ProviderSelection {
   return {
     id: CHATTERBOX_PROVIDER_ID,
@@ -117,6 +119,7 @@ export function chatterboxSelection(options: {
       exaggeration: options.exaggeration ?? CHATTERBOX_DEFAULT_EXAGGERATION,
       cfgWeight: options.cfgWeight ?? CHATTERBOX_DEFAULT_CFG_WEIGHT,
       ...(options.voiceSample ? { voiceSample: options.voiceSample } : {}),
+      ...(options.accentBlend ? { accentBlend: options.accentBlend } : {}),
       maxDurationMs: 1_800_000,
     },
     credentialRef: null,

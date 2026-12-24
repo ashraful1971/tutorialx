@@ -57,6 +57,7 @@ def main() -> None:
     parser.add_argument("--text", default=DEFAULT_TEXT)
     parser.add_argument("--exaggeration", type=float, default=0.5)
     parser.add_argument("--cfg-weight", type=float, default=0.5)
+    parser.add_argument("--accent-blend", type=float, default=0, help="0-1: toward native pronunciation")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     args = parser.parse_args()
@@ -76,6 +77,7 @@ def main() -> None:
             "exaggeration": args.exaggeration,
             "cfgWeight": args.cfg_weight,
             "voiceSample": str(sample),
+            "accentBlend": args.accent_blend,
             "outputPath": str(test),
         }
     )

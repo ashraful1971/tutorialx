@@ -134,7 +134,7 @@ export async function readQueue(path: string): Promise<AutopilotItem[]> {
       : (text('materials')?.split(';') ?? []);
     const item: Record<string, unknown> = { topic };
     for (const key of ['title', 'audience', 'tone', 'url', 'goal', 'voice', 'language'])
-      if (text(key)) item[key] = text(key);
+      if (text(key)) item[key] = key === 'voice' ? text(key)!.toLowerCase() : text(key);
     if (aspect) item.aspect = aspect;
     if (seconds) item.targetSeconds = Math.round(Number(seconds));
     if (materials.length)

@@ -61,6 +61,7 @@ To see it work first, run the bundled demo (generates its own images and text):
 | --- | --- | --- | --- |
 | `espeak-ng` (fallback) | robotic, clear | `espeak-ng` | free |
 | `chatterbox` (default when configured) | most expressive, local, English only | Chatterbox runtime + model, `--chatterbox-model-dir DIR` or `TUTORIALX_CHATTERBOX_MODEL_DIR` (see [local speech](local-speech.md)) | free |
+| `ashraful` (only when asked for) | Ashraful's own voice with more fluent pronunciation, local, English only | as `chatterbox`, plus the private recording (see [named voices](local-speech.md#named-voices)) | free |
 | `kokoro` | natural, local | Kokoro runtime + model, `--kokoro-model-dir DIR` (see [local speech](local-speech.md)) | free |
 | `google` | natural, hosted | `GOOGLE_SPEECH_ACCESS_TOKEN` env var (short-lived OAuth token); `--budget-usd N` (default 1.00) | billed per character |
 

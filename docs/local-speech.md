@@ -102,6 +102,19 @@ it with `--text`). When it sounds right, use it for videos with
 `cloned`. In settings, pass `voiceSample: { path, sha256 }` to `chatterboxSelection`; the digest makes a
 replaced recording an error instead of silently changing the voice.
 
+To move a cloned voice toward native pronunciation while keeping its sound, set `accentBlend` (0-1,
+default 0; `--accent-blend` in `try_voice.py`). Judge it on several lines, not one: takes vary, and a low
+blend can sound native on one sentence and not on the next.
+
+### Named voices
+
+`--voice ashraful` narrates in Ashraful's own voice, with `accentBlend` 0.65. It is used only when asked
+for; the default voice does not change. Its settings are in `packages/cli/src/voices.ts`, but the
+recording is private and **must never be committed: this repository is public**. Put it at
+`~/.tutorialx/voices/ashraful.wav`, or set `TUTORIALX_VOICES_DIR` to the folder holding `ashraful.wav`.
+The Chatterbox runtime and model are needed too. Without the recording the command stops and names the
+missing path; it never falls back to another voice.
+
 The recording stays on this machine. Clone only your own voice or one whose speaker agreed to it, and keep
 recordings out of Git.
 

@@ -12,6 +12,7 @@ import { createMcpServer } from './mcp.js';
 import { runAutopilot } from './studio/autopilot.js';
 import { approveVideo, type MakeVideoResult, makeVideo, reviseVideo } from './studio/index.js';
 import { createVideo, finishVideo, type VideoCreateOptions, type VideoVoice } from './video.js';
+import { NAMED_VOICES } from './voices.js';
 import { runWorker } from './worker/engine.js';
 
 export interface CommandIO {
@@ -68,7 +69,7 @@ tutorialx video make --topic TEXT [--materials PATH[,PATH...]] [--checkpoint pla
 tutorialx video approve [--feedback TEXT] [--workspace DIR]   (accept a storyboard made with --checkpoint plan)\n\
 tutorialx video revise --feedback TEXT [--workspace DIR]   (change a video in your own words)\n\
 tutorialx video autopilot --queue FILE --output DIR [--max N]   (work through a list of topics; safe for cron)\n\
-tutorialx video create --topic TEXT [--materials PATH[,PATH...]] [--voice espeak-ng|kokoro|chatterbox|google]\n\
+tutorialx video create --topic TEXT [--materials PATH[,PATH...]] [--voice espeak-ng|kokoro|chatterbox|google|ashraful]\n\
     [--workspace DIR] [--title T] [--audience A] [--tone friendly|professional|technical|energetic]\n\
     [--writer auto|offline|anthropic|claude-cli|command:PROGRAM ARGS] [--no-editorial-review]\n\
     [--url URL [--goal TEXT] [--capture-interactions]] [--target-seconds N] [--plan FILE] [--capture-script FILE]\n\
@@ -293,9 +294,10 @@ export async function runCommand(
         throw new Error('Use: tutorialx video make|approve|revise|autopilot|create|finish.');
       const topic = flags.get('--topic');
       if (!topic) throw new Error('Pass --topic TEXT.');
-      const voice = flags.get('--voice');
-      if (voice !== undefined && !['espeak-ng', 'kokoro', 'chatterbox', 'google'].includes(voice))
-        throw new Error('--voice must be espeak-ng, kokoro, chatterbox, or google.');
+      const voice = flags.get('--voice')?.toLowerCase();
+      const voices = ['espeak-ng', 'kokoro', 'chatterbox', 'google', ...Object.keys(NAMED_VOICES)];
+      if (voice !== undefined && !voices.includes(voice))
+        throw new Error(`--voice must be one of: ${voices.join(', ')}.`);
       const aspect = flags.get('--aspect') ?? 'auto';
       if (!['auto', 'landscape', 'portrait', 'both'].includes(aspect))
         throw new Error('--aspect must be auto, landscape, portrait, or both.');

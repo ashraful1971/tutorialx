@@ -61,7 +61,17 @@ def synthesize(payload: dict[str, Any]) -> dict[str, Any]:
     sample = payload.get("voiceSample")
     if sample:
         # Compute the cloned voice once and reuse it for every chunk.
+        native = model.conds.t3
         model.prepare_conditionals(sample, exaggeration=float(payload["exaggeration"]))
+        blend = float(payload.get("accentBlend", 0))
+        if blend > 0:
+            # Only pronunciation moves toward the built-in speaker; the timbre (conds.gen) stays cloned.
+            own = model.conds.t3.speaker_emb
+            mixed = (1 - blend) * own + blend * native.speaker_emb
+            model.conds.t3.speaker_emb = mixed * (
+                own.norm(dim=-1, keepdim=True) / mixed.norm(dim=-1, keepdim=True)
+            )
+            model.conds.t3.cond_prompt_speech_tokens = native.cond_prompt_speech_tokens
     chunks: list[Any] = []
     pause = np.zeros(int(model.sr * PAUSE_SECONDS), dtype=np.float32)
     for index, text in enumerate(split_text(payload["text"])):
