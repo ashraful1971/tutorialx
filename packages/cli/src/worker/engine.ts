@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import type { SqlitePersistence } from '@tutorialx/adapters';
 import {
   type ArtifactManifest,
@@ -84,16 +85,24 @@ function faultPoint(name: string) {
   if (process.env.TUTORIALX_WORKER_FAULT === name) process.kill(process.pid, 'SIGKILL');
 }
 
+/** Windows can start neither a script file nor npx's .cmd shim directly, so both run through Node. */
+function hyperframesCommand(custom: string | undefined): ToolPaths['hyperframes'] {
+  if (custom)
+    return /\.[cm]?js$/i.test(custom)
+      ? { executable: process.execPath, prefixArgs: [custom] }
+      : { executable: custom, prefixArgs: [] };
+  const packageArgs = ['--yes', 'hyperframes@0.9.70'];
+  const npx = join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npx-cli.js');
+  return process.platform === 'win32' && existsSync(npx)
+    ? { executable: process.execPath, prefixArgs: [npx, ...packageArgs] }
+    : { executable: 'npx', prefixArgs: packageArgs };
+}
+
 function defaultTools(overrides: Partial<ToolPaths> | undefined): ToolPaths {
-  const custom = process.env.TUTORIALX_HYPERFRAMES;
   return {
     ffmpeg: overrides?.ffmpeg ?? process.env.TUTORIALX_FFMPEG ?? 'ffmpeg',
     ffprobe: overrides?.ffprobe ?? process.env.TUTORIALX_FFPROBE ?? 'ffprobe',
-    hyperframes:
-      overrides?.hyperframes ??
-      (custom
-        ? { executable: custom, prefixArgs: [] }
-        : { executable: 'npx', prefixArgs: ['--yes', 'hyperframes@0.9.70'] }),
+    hyperframes: overrides?.hyperframes ?? hyperframesCommand(process.env.TUTORIALX_HYPERFRAMES),
   };
 }
 

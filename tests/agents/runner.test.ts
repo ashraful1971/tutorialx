@@ -336,6 +336,16 @@ process.stdout.write(JSON.stringify({ valid: true, taskId: task.id }));`,
     await first.cancel(operationId, context());
     expect((await settle(first, operationId)).status).toBe('cancelled');
   });
+
+  it('never reports a finishing task as lost, however closely it is polled', async () => {
+    const runner = (await fixture()).make();
+    for (let round = 0; round < 5; round++) {
+      const { operationId } = await runner.start(task(`task_poll_${round}`), context());
+      let result = await runner.inspect(operationId, context());
+      while (result.status === 'running') result = await runner.inspect(operationId, context());
+      expect(result.status, JSON.stringify(result)).toBe('completed');
+    }
+  });
 });
 
 describe('generic HTTP runner', () => {

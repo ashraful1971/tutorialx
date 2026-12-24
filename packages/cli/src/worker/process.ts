@@ -25,7 +25,9 @@ export function runProcess(
       cwd: options.cwd,
       stdio: ['ignore', 'pipe', 'pipe'],
       // Own process group: cancellation must reach npx's grandchildren (node, browsers).
-      detached: true,
+      // Windows has no process groups; there the whole tree is ended by taskkill instead.
+      detached: process.platform !== 'win32',
+      windowsHide: true,
       env: { ...process.env, NO_COLOR: '1', ...options.env },
     });
     let stdout = '';
@@ -39,6 +41,14 @@ export function runProcess(
       stderr = append(stderr, chunk);
     });
     const signalGroup = (name: NodeJS.Signals) => {
+      if (process.platform === 'win32') {
+        if (child.pid && child.exitCode === null)
+          spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            stdio: 'ignore',
+            windowsHide: true,
+          }).once('error', () => child.kill());
+        return;
+      }
       try {
         if (child.pid) process.kill(-child.pid, name);
       } catch {

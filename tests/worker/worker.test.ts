@@ -1,8 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { canonicalJson, type JsonObject } from '@tutorialx/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -226,7 +226,9 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
     const { directory, jobId, request, status, attempts } = await setup();
     await request('job.run', 'run');
     const first = await worker(directory);
-    expect(first.handled).toEqual([{ jobId, request: 'run', outcome: 'waiting' }]);
+    expect(first.handled, JSON.stringify(await attempts())).toEqual([
+      { jobId, request: 'run', outcome: 'waiting' },
+    ]);
     expect(await status()).toMatchObject({
       lifecycle: 'waiting',
       delivery: 'needs-attention',
@@ -257,9 +259,10 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
     const list = await attempts();
     for (const stage of ['ingest', 'timeline', 'render', 'finalize', 'quality', 'review'])
       expect(list.filter((item) => item.stageId === stage)).toHaveLength(1);
-    const root = spawnSync('bash', ['-c', `ls -d ${directory}/*/jobs/${jobId}-*`], {
-      encoding: 'utf8',
-    }).stdout.trim();
+    const jobPath = (await readdir(directory, { recursive: true })).find(
+      (path) => basename(dirname(path)) === 'jobs' && basename(path).startsWith(`${jobId}-`),
+    );
+    const root = join(directory, jobPath!);
     const pointer = JSON.parse(await readFile(join(root, 'output', 'current.json'), 'utf8')) as {
       status: string;
       manifestIds: string[];
@@ -322,7 +325,9 @@ describe.skipIf(!hasFfmpeg)('local worker', () => {
         encoding: 'utf8',
       },
     );
-    expect(crashed.signal).toBe('SIGKILL');
+    // Windows reports a killed process as a plain failure exit, without a signal name.
+    if (process.platform === 'win32') expect(crashed.status).not.toBe(0);
+    else expect(crashed.signal).toBe('SIGKILL');
     expect((await attempts()).map((item) => `${item.stageId}:${item.status}`)).toEqual([
       'ingest:succeeded',
       'timeline:succeeded',

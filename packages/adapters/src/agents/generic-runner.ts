@@ -143,7 +143,16 @@ interface Correlation {
 async function writeAtomic(path: string, value: unknown) {
   const temporary = `${path}.${process.pid}.tmp`;
   await writeFile(temporary, JSON.stringify(value), { mode: 0o600 });
-  await rename(temporary, path);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await rename(temporary, path);
+    } catch (error) {
+      // Windows briefly refuses to replace a file that another reader has open.
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (attempt >= 10 || !['EPERM', 'EACCES', 'EBUSY'].includes(code)) throw error;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 20 * attempt));
+    }
+  }
 }
 
 export interface CommandAgentRunnerOptions {
@@ -250,6 +259,8 @@ export function createCommandAgentRunner(options: CommandAgentRunnerOptions): Ag
       return { operationId };
     },
     async inspect(operationId): Promise<AgentTaskResult> {
+      // Read before the record: the task may finish, and leave `live`, while the record loads.
+      const running = live.has(operationId);
       const record = await load(operationId);
       const failure = (message: string, retryable: boolean) => ({
         status: 'failed' as const,
@@ -261,6 +272,8 @@ export function createCommandAgentRunner(options: CommandAgentRunnerOptions): Ag
           retryable,
         },
       });
+      if (running && (!record || record.status === 'started'))
+        return { status: 'running', operationId, reason: null };
       if (!record) return failure('Unknown agent operation.', false);
       if (record.status === 'completed')
         return { status: 'completed', operationId, result: record.result ?? {} };
@@ -276,7 +289,6 @@ export function createCommandAgentRunner(options: CommandAgentRunnerOptions): Ag
           },
         };
       if (record.status === 'failed') return failure(record.message ?? 'Runner failed.', true);
-      if (live.has(operationId)) return { status: 'running', operationId, reason: null };
       // Started by a process that no longer exists: outcome is uncertain, never silently rerun.
       return failure(
         'The runner process was lost across a restart; its outcome is uncertain.',
