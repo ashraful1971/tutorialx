@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -69,6 +69,8 @@ describe('container isolation policy (fake runtime, no daemon)', () => {
     const t = await prepare('fake');
     await writeFile(join(t.input, 'template.html'), '<p>x</p>');
     await provider.execute(t.request(['true']), t.context);
+    // Read-only staging must not outlive the run, or a non-root owner could not retry or clean up.
+    expect(await readdir(join(t.output, 'isolation-op_fake'))).not.toContain('input');
     const spec = specs[0]!;
     expect(spec).toMatchObject({
       network: 'none',

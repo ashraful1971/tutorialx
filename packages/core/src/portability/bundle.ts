@@ -134,7 +134,7 @@ export function resolveSourceReference(
   const root = rootMap[index];
   if (!root) return null;
   const relative = slash === -1 ? '' : rest.slice(slash + 1);
-  if (relative.split('/').some((part) => part === '..')) return null;
+  if (relative.split(/[\\/]/).some((part) => part === '..')) return null;
   return relative ? `${root.replace(/[\\/]+$/, '')}/${relative}` : root;
 }
 

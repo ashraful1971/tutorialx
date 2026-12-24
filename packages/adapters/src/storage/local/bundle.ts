@@ -12,7 +12,7 @@ import {
   rm,
   stat,
 } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, normalize, relative, resolve, sep } from 'node:path';
 import {
   type ApprovalRecord,
   type ArtifactManifest,
@@ -426,7 +426,7 @@ export async function importJobBundle(options: ImportJobBundleOptions): Promise<
     const mapped = resolveSourceReference(source.input.path, options.sourceRootMap);
     resolved.set(
       source.input.path,
-      mapped && (await stat(mapped).catch(() => null)) ? mapped : null,
+      mapped && (await stat(mapped).catch(() => null)) ? normalize(mapped) : null,
     );
   }
   const prepared = prepareBundleImport({

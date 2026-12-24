@@ -28,7 +28,10 @@ import { fixtureJob, fixtureMutation } from '../conformance/repository-suite.js'
 import { digest, sampleApproval, samplePlan, timestamp } from '../fixtures/contracts.js';
 
 const roots: string[] = [];
+const stores: Awaited<ReturnType<typeof createSqlitePersistence>>[] = [];
 afterEach(async () => {
+  // Windows cannot delete a database file that is still open.
+  for (const store of stores.splice(0)) await store.repository.close();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 const newId = (prefix: string) => `${prefix}_${randomUUID().replaceAll('-', '')}`;
@@ -78,6 +81,7 @@ async function sourceDevice(options: { secret?: boolean } = {}) {
     workspaceId: 'workspace_example',
     now: () => timestamp,
   });
+  stores.push(store);
   await store.repository.initialize();
   const created = fixtureJob();
   created.status.lifecycle = 'running';
@@ -169,6 +173,7 @@ async function destination() {
     workspaceId: configuration.id,
     now: () => timestamp,
   });
+  stores.push(store);
   await store.repository.initialize();
   const docs = join(root, 'new-docs');
   await mkdir(docs);
@@ -400,6 +405,7 @@ describe('job bundles', () => {
     expect(
       resolveSourceReference('tutorialx-source-root:1/../x', { '1': '/home/me/code' }),
     ).toBeNull();
+    expect(resolveSourceReference('tutorialx-source-root:1/..\\x', { '1': 'C:\\code' })).toBeNull();
     expect(resolveSourceReference('tutorialx-external:notes.md', { '1': '/x' })).toBeNull();
   });
 });

@@ -73,6 +73,17 @@ async function stageInputs(
   await chmod(target, 0o555);
 }
 
+/** Staged directories are read-only, so a non-root owner must regain write access to delete them. */
+async function removeStaged(target: string) {
+  async function unlock(directory: string) {
+    await chmod(directory, 0o700);
+    for (const entry of await readdir(directory, { withFileTypes: true }))
+      if (entry.isDirectory()) await unlock(join(directory, entry.name));
+  }
+  if ((await lstat(target).catch(() => null))?.isDirectory()) await unlock(target);
+  await rm(target, { recursive: true, force: true });
+}
+
 /** Only plain files below the output root count as results; anything else fails the run. */
 async function collectOutputs(root: string, limits: { bytes: number; files: number }) {
   const found: string[] = [];
@@ -201,6 +212,7 @@ export function createContainerIsolation(options: ContainerIsolationOptions): Is
       const staged = join(base, 'input');
       const out = join(base, 'out');
       const logs = join(base, 'logs');
+      await removeStaged(staged);
       await rm(base, { recursive: true, force: true });
       await mkdir(base, { recursive: true, mode: 0o700 });
       try {
@@ -278,6 +290,9 @@ export function createContainerIsolation(options: ContainerIsolationOptions): Is
           'PROVIDER_FAILED',
           'Isolated execution failed before producing results.',
         );
+      } finally {
+        // The input copy has no use after the run; a retry removes whatever could not be deleted.
+        await removeStaged(staged).catch(() => {});
       }
     },
   };

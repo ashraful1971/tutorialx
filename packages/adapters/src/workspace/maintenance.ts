@@ -23,7 +23,7 @@ import {
   workspaceConfigSchema,
 } from '@tutorialx/contracts';
 import { createSqlitePersistence } from '../persistence/sqlite/index.js';
-import { hasCode, isWithin } from './files.js';
+import { canonicalPath, hasCode, isWithin } from './files.js';
 
 const DAY = 86_400_000;
 const ACTIVE = new Set(['queued', 'running', 'waiting', 'paused']);
@@ -428,7 +428,7 @@ export async function planWorkspaceMigration(options: {
       });
   }
   if (options.relocateContentRoot) {
-    const target = resolve(project, options.relocateContentRoot);
+    const target = await canonicalPath(resolve(project, options.relocateContentRoot));
     const state = join(project, '.tutorialx');
     if (isWithin(target, project) || isWithin(state, target) || isWithin(target, state))
       refusal = 'The new content root must be separate from the project and private state.';
@@ -499,7 +499,7 @@ export async function applyWorkspaceMigration(options: {
       await store.repository.close();
     } else {
       const from = await realpath(resolve(project, options.workspace.contentRoot));
-      const to = resolve(project, options.relocateContentRoot!);
+      const to = await canonicalPath(resolve(project, options.relocateContentRoot!));
       const files = await copyTreeVerified(from, to);
       const updated = workspaceConfigSchema.parse({
         ...options.workspace,

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readFile, realpath, unlink } from 'node:fs/promises';
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 export function isWithin(root: string, candidate: string): boolean {
   const path = relative(root, candidate);
@@ -32,6 +32,18 @@ export async function managedDirectory(root: string, path: string): Promise<stri
 export async function canonicalRoot(path: string): Promise<string> {
   await mkdir(path, { recursive: true, mode: 0o700 });
   return realpath(path);
+}
+
+/** Resolve links and aliases in a path whose last segments may not exist yet, creating nothing. */
+export async function canonicalPath(path: string): Promise<string> {
+  const absolute = resolve(path);
+  try {
+    return await realpath(absolute);
+  } catch (error) {
+    const parent = dirname(absolute);
+    if (!hasCode(error, 'ENOENT') || parent === absolute) throw error;
+    return resolve(await canonicalPath(parent), basename(absolute));
+  }
 }
 
 /** Publish a complete file once without replacing an existing destination. */

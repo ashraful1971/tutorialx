@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -19,7 +29,10 @@ import { fixtureJob, fixtureMutation } from '../conformance/repository-suite.js'
 import { digest, timestamp } from '../fixtures/contracts.js';
 
 const roots: string[] = [];
+const stores: Awaited<ReturnType<typeof createSqlitePersistence>>[] = [];
 afterEach(async () => {
+  // Windows cannot delete a database file that is still open.
+  for (const store of stores.splice(0)) await store.repository.close();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
@@ -41,6 +54,7 @@ async function workspace() {
     workspaceId: configuration.id,
     now: () => timestamp,
   });
+  stores.push(store);
   await store.repository.initialize();
   const content = join(project, configuration.contentRoot);
   const make = async (id: string, lifecycle: 'finished' | 'running') => {
@@ -249,6 +263,18 @@ it('relocates the content root by copy-verify-switch, retaining every original f
         project: w.project,
         workspace: w.configuration,
         relocateContentRoot: w.root,
+      })
+    ).refusal,
+  ).toMatch(/separate from the project/);
+  // A link to a folder containing the project is the same overlap under another name.
+  const alias = join(w.root, 'alias');
+  await symlink(w.root, alias, 'junction');
+  expect(
+    (
+      await planWorkspaceMigration({
+        project: w.project,
+        workspace: w.configuration,
+        relocateContentRoot: alias,
       })
     ).refusal,
   ).toMatch(/separate from the project/);
