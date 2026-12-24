@@ -85,7 +85,25 @@ settings.providers.voice = chatterboxSelection({
 ```
 
 or, for `tutorialx video create`, set `TUTORIALX_CHATTERBOX_MODEL_DIR` (or pass `--chatterbox-model-dir`).
-The single voice id is `default`, the voice built into `conds.pt`.
+The voice id is `default`, the voice built into `conds.pt`, unless you clone a voice.
+
+### Clone your own voice
+
+Record 10-20 seconds of natural English speech in a quiet room, in any format ffmpeg reads. Then, from
+`runtimes/speech/chatterbox`:
+
+```sh
+.venv/bin/python try_voice.py --recording ~/me.m4a --model-dir ~/models/chatterbox --out ~/my-voice
+```
+
+This writes `voice-sample.wav` (the cleaned reference) and `test.wav` (a test line in that voice; change
+it with `--text`). When it sounds right, use it for videos with
+`--voice-sample ~/my-voice/voice-sample.wav` or `TUTORIALX_CHATTERBOX_VOICE_SAMPLE`. The voice id becomes
+`cloned`. In settings, pass `voiceSample: { path, sha256 }` to `chatterboxSelection`; the digest makes a
+replaced recording an error instead of silently changing the voice.
+
+The recording stays on this machine. Clone only your own voice or one whose speaker agreed to it, and keep
+recordings out of Git.
 
 Things to know:
 
@@ -108,7 +126,8 @@ Things to know:
 
 Diagnostics (all non-secret, permanent, with remedies): `CHATTERBOX_MODEL_MISSING`,
 `CHATTERBOX_MODEL_DIGEST_MISMATCH`, `CHATTERBOX_RUNTIME_UNAVAILABLE`, `CHATTERBOX_RUNTIME_INCOMPATIBLE`
-(wrong chatterbox-tts version or requested device missing).
+(wrong chatterbox-tts version or requested device missing), `CHATTERBOX_VOICE_SAMPLE_MISSING`,
+`CHATTERBOX_VOICE_SAMPLE_CHANGED`.
 
 ## Doctor and capabilities
 

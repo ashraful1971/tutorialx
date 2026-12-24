@@ -506,6 +506,35 @@ describe('chatterbox local provider', () => {
     expect(result.audio.media).toMatchObject({ sampleRate: 24_000, channels: 1 });
   });
 
+  it('clones the configured voice sample and refuses a missing, changed, or malformed one', async () => {
+    const { config, ctx } = await model();
+    const path = join(String(config.modelDir), 'me.wav');
+    await writeFile(path, wav(6_000));
+    const sha256 = createHash('sha256').update(wav(6_000)).digest('hex');
+    const cloned = { ...config, voiceSample: { path, sha256 } };
+    const provider = build(cloned);
+    expect(await provider.readiness()).toEqual({ ready: true, diagnostics: [] });
+    expect((await provider.voices(ctx)).map(({ id }) => id)).toEqual(['cloned']);
+    seen.length = 0;
+    await provider.synthesize({ ...request, voiceId: 'cloned' }, ctx);
+    expect(seen[0]!.voiceSample).toBe(path);
+    await expect(provider.synthesize({ ...request, voiceId: 'default' }, ctx)).rejects.toThrow(
+      'VOICE_UNSUPPORTED',
+    );
+    await writeFile(path, wav(7_000));
+    expect(await provider.readiness()).toMatchObject({
+      diagnostics: [{ code: 'CHATTERBOX_VOICE_SAMPLE_CHANGED' }],
+    });
+    await rm(path);
+    expect(await provider.readiness()).toMatchObject({
+      diagnostics: [{ code: 'CHATTERBOX_VOICE_SAMPLE_MISSING' }],
+    });
+    expect(() => build({ ...config, voiceSample: { path: 'me.wav', sha256 } })).toThrow(
+      'Invalid Chatterbox',
+    );
+    expect(() => build({ ...config, voiceSample: { path } })).toThrow('Invalid Chatterbox');
+  });
+
   it('refuses controls it cannot honor instead of ignoring them', async () => {
     const { config, ctx } = await model();
     const provider = build(config);

@@ -58,6 +58,10 @@ def synthesize(payload: dict[str, Any]) -> dict[str, Any]:
         if not os.path.isfile(os.path.join(model_dir, name)):
             raise FileNotFoundError(os.path.join(model_dir, name))
     model = ChatterboxTTS.from_local(model_dir, payload["device"])
+    sample = payload.get("voiceSample")
+    if sample:
+        # Compute the cloned voice once and reuse it for every chunk.
+        model.prepare_conditionals(sample, exaggeration=float(payload["exaggeration"]))
     chunks: list[Any] = []
     pause = np.zeros(int(model.sr * PAUSE_SECONDS), dtype=np.float32)
     for index, text in enumerate(split_text(payload["text"])):

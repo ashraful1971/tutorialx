@@ -27,6 +27,7 @@ const VIDEO_FLAGS = [
   '--language',
   '--kokoro-model-dir',
   '--chatterbox-model-dir',
+  '--voice-sample',
   '--budget-usd',
   '--plan',
   '--capture-script',
@@ -73,7 +74,7 @@ tutorialx video create --topic TEXT [--materials PATH[,PATH...]] [--voice espeak
     [--url URL [--goal TEXT] [--capture-interactions]] [--target-seconds N] [--plan FILE] [--capture-script FILE]\n\
     [--music FILE|auto] [--aspect auto|landscape|portrait|both] [--reviewer local|external]\n\
     [--brand-color #RRGGBB] [--brand-name NAME] [--voice-id ID] [--language TAG]\n\
-    [--kokoro-model-dir DIR] [--chatterbox-model-dir DIR] [--budget-usd N]   (topic, materials, or a URL -> checked MP4 package)\n\
+    [--kokoro-model-dir DIR] [--chatterbox-model-dir DIR] [--voice-sample WAV] [--budget-usd N]   (topic, materials, or a URL -> checked MP4 package)\n\
 tutorialx video finish --job JOB_ID [--workspace DIR]   (after an external review)\n\n\
 Use --input - for bounded JSON stdin, --workspace DIRECTORY to select a workspace,\n\
 --expected-revision NUMBER and --idempotency-key SHA256 for mutations.\n\
@@ -324,6 +325,7 @@ export async function runCommand(
         ...optional('language', '--language'),
         ...optional('kokoroModelDir', '--kokoro-model-dir', (value) => resolve(cwd, value)),
         ...optional('chatterboxModelDir', '--chatterbox-model-dir', (value) => resolve(cwd, value)),
+        ...optional('voiceSample', '--voice-sample', (value) => resolve(cwd, value)),
         ...optional('budgetUsd', '--budget-usd', Number),
         ...optional('planFile', '--plan', (value) => resolve(cwd, value)),
         ...optional('captureScript', '--capture-script', (value) => resolve(cwd, value)),

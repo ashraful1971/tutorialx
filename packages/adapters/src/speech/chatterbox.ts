@@ -28,6 +28,8 @@ export const CHATTERBOX_PACKAGE_VERSION = '0.1.7';
 export const CHATTERBOX_LANGUAGE = 'en-US';
 /** The built-in voice embedded in the model's conds.pt. */
 export const CHATTERBOX_VOICE_ID = 'default';
+/** The voice cloned from the configured reference recording. */
+export const CHATTERBOX_CLONED_VOICE_ID = 'cloned';
 /** Files the explicit, user-supplied model directory must contain. */
 export const CHATTERBOX_MODEL_FILES = [
   've.safetensors',
@@ -59,6 +61,8 @@ export interface ChatterboxRunner {
       /** Derived from the request text, so identical requests render identically. */
       seed: number;
       device: 'cpu' | 'cuda';
+      /** Reference WAV to clone, or null for the built-in voice. */
+      voiceSample: string | null;
       outputPath: string;
     },
     signal: AbortSignal,
@@ -83,6 +87,8 @@ interface ChatterboxConfiguration {
   device: 'cpu' | 'cuda';
   exaggeration: number;
   cfgWeight: number;
+  /** The digest pins the recording, so replacing the file can never reuse audio in the old voice. */
+  voiceSample: { path: string; sha256: string } | null;
   maxDurationMs: number;
 }
 
@@ -94,14 +100,36 @@ const configurationKeys = [
   'device',
   'exaggeration',
   'cfgWeight',
+  'voiceSample',
   'maxDurationMs',
 ];
+
+/** Undefined means malformed; an absent or null sample selects the built-in voice. */
+function sampleConfiguration(
+  value: JsonObject[string] | undefined,
+): ChatterboxConfiguration['voiceSample'] | undefined {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { path, sha256: expected, ...rest } = value as JsonObject;
+  if (
+    Object.keys(rest).length > 0 ||
+    typeof path !== 'string' ||
+    !isAbsolute(path) ||
+    path.length > 1_000 ||
+    typeof expected !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(expected)
+  )
+    return undefined;
+  return { path, sha256: expected };
+}
 
 function configuration(value: JsonObject): ChatterboxConfiguration | null {
   const languages = value.languages;
   const exaggeration = value.exaggeration;
   const cfgWeight = value.cfgWeight;
+  const voiceSample = sampleConfiguration(value.voiceSample);
   if (
+    voiceSample === undefined ||
     Object.keys(value).some((key) => !configurationKeys.includes(key)) ||
     !Array.isArray(languages) ||
     languages.length === 0 ||
@@ -130,6 +158,7 @@ function configuration(value: JsonObject): ChatterboxConfiguration | null {
     device: value.device as 'cpu' | 'cuda',
     exaggeration,
     cfgWeight,
+    voiceSample,
     maxDurationMs: Number(value.maxDurationMs),
   };
 }
@@ -162,6 +191,16 @@ function descriptor(config: ChatterboxConfiguration): ProviderDescriptor & { kin
           maximum: 1,
           description: 'Guidance toward the reference pacing. Lower values are more varied.',
         },
+        voiceSample: {
+          type: ['object', 'null'],
+          description: "Reference WAV of the voice to clone. Use only with the speaker's consent.",
+          properties: {
+            path: { type: 'string' },
+            sha256: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+          },
+          required: ['path', 'sha256'],
+          additionalProperties: false,
+        },
         maxDurationMs: { type: 'integer', minimum: 1000, maximum: 3_600_000 },
       },
       required: [
@@ -178,7 +217,11 @@ function descriptor(config: ChatterboxConfiguration): ProviderDescriptor & { kin
     capabilities: {
       languages: config.languages,
       // No native word timing: the worker falls back to WhisperX alignment or a measured estimate.
-      features: ['pronunciation:respell', 'expression:exaggeration'],
+      features: [
+        'pronunciation:respell',
+        'expression:exaggeration',
+        ...(config.voiceSample ? ['voice:cloned'] : []),
+      ],
       formats: ['audio/wav'],
       modalities: ['audio'],
     },
@@ -243,7 +286,8 @@ async function sha256(path: string): Promise<string> {
 
 /** Inspect the explicit model directory without loading Python or the network. */
 export async function inspectChatterboxModel(
-  config: Pick<ChatterboxConfiguration, 'modelDir' | 'weightsSha256'>,
+  config: Pick<ChatterboxConfiguration, 'modelDir' | 'weightsSha256'> &
+    Partial<Pick<ChatterboxConfiguration, 'voiceSample'>>,
 ): Promise<{ diagnostics: ProviderReadiness['diagnostics'] }> {
   const missing = (code: string, message: string) => ({
     diagnostics: [{ code, message, classification: 'permanent' as const, retryable: false }],
@@ -264,6 +308,19 @@ export async function inspectChatterboxModel(
       'CHATTERBOX_MODEL_DIGEST_MISMATCH',
       'The Chatterbox weights do not match the configured SHA-256 digest.',
     );
+  if (config.voiceSample) {
+    const found = await stat(config.voiceSample.path).catch(() => null);
+    if (!found?.isFile())
+      return missing(
+        'CHATTERBOX_VOICE_SAMPLE_MISSING',
+        'The configured voice sample does not exist; see docs/local-speech.md to prepare one.',
+      );
+    if ((await sha256(config.voiceSample.path)) !== config.voiceSample.sha256)
+      return missing(
+        'CHATTERBOX_VOICE_SAMPLE_CHANGED',
+        'The voice sample changed after it was selected. Select it again to use the new recording.',
+      );
+  }
   return { diagnostics: [] };
 }
 
@@ -299,8 +356,8 @@ export function createChatterboxSpeechProvider(
     };
   };
   const voice: Voice = {
-    id: CHATTERBOX_VOICE_ID,
-    name: 'Chatterbox default',
+    id: config.voiceSample ? CHATTERBOX_CLONED_VOICE_ID : CHATTERBOX_VOICE_ID,
+    name: config.voiceSample ? 'Cloned from the voice sample' : 'Chatterbox default',
     language: CHATTERBOX_LANGUAGE,
     controls: ['pronunciations'],
   };
@@ -380,6 +437,7 @@ export function createChatterboxSpeechProvider(
             cfgWeight: config.cfgWeight,
             seed: seedFor(spokenText),
             device: config.device,
+            voiceSample: config.voiceSample?.path ?? null,
             outputPath,
           },
           signal,

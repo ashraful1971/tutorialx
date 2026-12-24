@@ -103,6 +103,8 @@ export function chatterboxSelection(options: {
   weightsSha256?: string | null;
   exaggeration?: number;
   cfgWeight?: number;
+  /** Reference WAV to clone (voice id `cloned`); omit for the built-in voice. */
+  voiceSample?: { path: string; sha256: string };
 }): ProviderSelection {
   return {
     id: CHATTERBOX_PROVIDER_ID,
@@ -114,6 +116,7 @@ export function chatterboxSelection(options: {
       device: options.device ?? 'cpu',
       exaggeration: options.exaggeration ?? CHATTERBOX_DEFAULT_EXAGGERATION,
       cfgWeight: options.cfgWeight ?? CHATTERBOX_DEFAULT_CFG_WEIGHT,
+      ...(options.voiceSample ? { voiceSample: options.voiceSample } : {}),
       maxDurationMs: 1_800_000,
     },
     credentialRef: null,

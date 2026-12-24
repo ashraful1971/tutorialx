@@ -40,6 +40,8 @@ export interface VideoCreateOptions {
   kokoroModelDir?: string;
   /** Directory holding the ResembleAI/chatterbox files; also read from TUTORIALX_CHATTERBOX_MODEL_DIR. */
   chatterboxModelDir?: string;
+  /** WAV of the voice Chatterbox should clone; also read from TUTORIALX_CHATTERBOX_VOICE_SAMPLE. */
+  voiceSample?: string;
   /** USD allowed for hosted voices (Google). Default 1.00. */
   budgetUsd?: number;
   /** Agent-authored scenes (JSON array of scene plans) used instead of the deterministic draft. */
@@ -263,16 +265,16 @@ const VARIANTS: Record<string, JsonObject> = {
   },
 };
 
-function voiceSelection(
+async function voiceSelection(
   options: VideoCreateOptions,
   voice: VideoVoice,
   language: string,
   kokoroModelDir: string | undefined,
   chatterboxModelDir: string | undefined,
-): {
+): Promise<{
   provider: ProviderSelection;
   voiceId: string;
-} {
+}> {
   if (voice === 'google')
     return {
       provider: googleSpeechSelection({ languages: [language] }),
@@ -285,9 +287,26 @@ function voiceSelection(
       );
     if (language !== 'en-US')
       throw new Error(`The chatterbox voice is English only; the language is ${language}.`);
+    const sample = options.voiceSample ?? process.env.TUTORIALX_CHATTERBOX_VOICE_SAMPLE;
+    if (!sample)
+      return {
+        provider: chatterboxSelection({ modelDir: resolve(chatterboxModelDir) }),
+        voiceId: options.voiceId ?? 'default',
+      };
+    const path = resolve(sample);
+    const bytes = await readFile(path).catch(() => {
+      throw new Error(`The voice sample could not be read: ${path}`);
+    });
+    if (bytes.toString('latin1', 0, 4) !== 'RIFF')
+      throw new Error(
+        'The voice sample must be a WAV file. Convert it with runtimes/speech/chatterbox/try_voice.py (see docs/local-speech.md).',
+      );
     return {
-      provider: chatterboxSelection({ modelDir: resolve(chatterboxModelDir) }),
-      voiceId: options.voiceId ?? 'default',
+      provider: chatterboxSelection({
+        modelDir: resolve(chatterboxModelDir),
+        voiceSample: { path, sha256: createHash('sha256').update(bytes).digest('hex') },
+      }),
+      voiceId: options.voiceId ?? 'cloned',
     };
   }
   if (voice === 'kokoro') {
@@ -374,6 +393,10 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
       : kokoroModelDir
         ? 'kokoro'
         : 'espeak-ng');
+  if (options.voiceSample && voiceChoice !== 'chatterbox')
+    throw new Error(
+      `--voice-sample needs the chatterbox voice (an English video and --chatterbox-model-dir); this video would use ${voiceChoice}.`,
+    );
   if (!options.voice) decisions.push(`Voice: ${voiceChoice} (default; pass --voice to change).`);
   if (!options.language)
     decisions.push(`Language: ${language} (detected from the topic/materials).`);
@@ -577,7 +600,7 @@ export async function createVideo(options: VideoCreateOptions): Promise<VideoCre
   }
   for (const target of mutationTargets) origins.add(originOf(target));
 
-  const { provider, voiceId } = voiceSelection(
+  const { provider, voiceId } = await voiceSelection(
     options,
     voiceChoice,
     language,

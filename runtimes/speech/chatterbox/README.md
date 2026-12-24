@@ -27,4 +27,7 @@ as `~/models/chatterbox`: `ve.safetensors`, `t3_cfg.safetensors`, `s3gen.safeten
 `tokenizer.json`, and `conds.pt`. Record the SHA-256 of `t3_cfg.safetensors` in provider configuration
 (`weightsSha256`) so readiness verifies it.
 
+To hear a cloned voice, run `try_voice.py`; see
+[clone your own voice](../../../docs/local-speech.md#clone-your-own-voice).
+
 See [local speech](../../../docs/local-speech.md) for provider configuration and diagnostics.
