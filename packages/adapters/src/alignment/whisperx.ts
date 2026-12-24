@@ -367,7 +367,8 @@ export function createWhisperXAlignmentProvider(
             await runner.align(
               {
                 audioPath: await audioPath(options.audioRoot, artifact),
-                language: request.language,
+                // WhisperX knows languages ("en"), not regions ("en-US").
+                language: request.language.split('-')[0]!,
                 model: config.model,
                 device: config.device,
                 computeType: config.computeType,

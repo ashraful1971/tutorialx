@@ -272,7 +272,12 @@ export const speechStage: StageDefinition = {
           const aligned = await alignment.align(
             {
               audio: [
-                { ...result.audio, storage: { kind: 'local', path: rel(environment, audioPath) } },
+                {
+                  ...result.audio,
+                  storage: { kind: 'local', path: rel(environment, audioPath) },
+                  // Pacing may have changed the length since the provider reported it.
+                  media: { ...result.audio.media, durationUs },
+                },
               ] as ArtifactManifest[],
               scenes: [scene],
               language: environment.settings.language,

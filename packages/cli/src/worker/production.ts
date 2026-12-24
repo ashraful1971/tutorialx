@@ -904,13 +904,14 @@ const finalizeStage: StageDefinition = {
     const musicAsset = musicSetting.enabled ? ingestResult.assets[musicSetting.assetId] : undefined;
     if (musicSetting.enabled && musicAsset) {
       // Loop the bed to the video length, then duck it under narration when ducking is on.
+      // The key is padded to that length too: the bed would otherwise stop with the last word.
       const seconds = (timelineResult.durationUs / 1_000_000).toFixed(6);
       const mixed = join(directory, 'final-mix.wav');
       const bed = `[${audioPath ? 1 : 0}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${musicSetting.gainDb}dB,atrim=0:${seconds},asetpts=PTS-STARTPTS`;
       const graph = !audioPath
         ? `${bed}[out]`
         : environment.settings.audio.ducking
-          ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voice][key];${bed}[bed];[bed][key]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=500[ducked];[voice][ducked]amix=inputs=2:normalize=0:duration=longest[out]`
+          ? `[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[voice][spoken];[spoken]apad,atrim=0:${seconds}[key];${bed}[bed];[bed][key]sidechaincompress=threshold=0.03:ratio=10:attack=20:release=500[ducked];[voice][ducked]amix=inputs=2:normalize=0:duration=longest[out]`
           : `[0:a]aresample=48000,aformat=channel_layouts=stereo[voice];${bed}[bed];[voice][bed]amix=inputs=2:normalize=0:duration=longest[out]`;
       const mixRun = await runProcess(
         environment.tools.ffmpeg,

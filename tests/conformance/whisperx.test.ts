@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createWhisperXAlignmentProvider, type WhisperXRunner } from '@tutorialx/adapters';
 import {
   alignmentResultSchema,
@@ -23,13 +25,15 @@ async function fixture(output?: Awaited<ReturnType<WhisperXRunner['align']>>) {
     join(root, 'narration.wav'),
     'fixture audio is not decoded by the injected runner',
   );
+  const languages: string[] = [];
   const runner: WhisperXRunner = {
     capabilities: async (signal) => {
       signal.throwIfAborted();
       return { version: '3.8.6', pythonVersion: '3.12.16', devices: ['cpu'] };
     },
-    align: async (_input, signal) => {
+    align: async (input, signal) => {
       signal.throwIfAborted();
+      languages.push(input.language);
       return (
         output ?? {
           transcript: 'TutorialX version 42 works',
@@ -97,7 +101,7 @@ async function fixture(output?: Awaited<ReturnType<WhisperXRunner['align']>>) {
     },
   });
   const scene = { ...samplePlan().scenes[0]!, narration: 'TutorialX version 42 works' };
-  return { root, runner, config, provider, context, audio, scene };
+  return { root, runner, languages, config, provider, context, audio, scene };
 }
 
 it('reports locked CPU capabilities and passes alignment provider conformance', async () => {
@@ -123,7 +127,7 @@ it('reports locked CPU capabilities and passes alignment provider conformance', 
 });
 
 it('normalizes CPU alignment and preserves product terms and numbers', async () => {
-  const { provider, context, audio, scene } = await fixture();
+  const { provider, languages, context, audio, scene } = await fixture();
   const result = alignmentResultSchema.parse(
     await provider.align(
       { audio: [audio], scenes: [scene], language: 'en-US', planRevision: 1 },
@@ -142,6 +146,7 @@ it('normalizes CPU alignment and preserves product terms and numbers', async () 
     'works',
   ]);
   expect(result.deviations).toEqual([]);
+  expect(languages).toEqual(['en']);
 });
 
 it('returns explicit findings for omitted and unalignable words without invented ranges', async () => {
@@ -192,4 +197,41 @@ it('rejects cancellation, unsupported languages, and scene/audio mismatches', as
       { ...context, signal: abort.signal },
     ),
   ).rejects.toThrow('cancelled whisperx fixture');
+});
+
+it('keeps library logging out of the worker result', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'tutorialx-whisperx-worker-'));
+  roots.push(root);
+  await writeFile(
+    join(root, 'whisperx.py'),
+    [
+      'print("loading audio")',
+      'load_audio = lambda path: path',
+      'class Model:',
+      '    def transcribe(self, *args, **kwargs):',
+      '        print("voice activity detection")',
+      '        return {"segments": []}',
+      'load_model = lambda *args, **kwargs: Model()',
+      'load_align_model = lambda **kwargs: (None, None)',
+      'align = lambda *args, **kwargs: {"segments": [{"text": "Hi", "words": [{"word": "Hi", "start": 0, "end": 1}]}]}',
+    ].join('\n'),
+  );
+  const worker = fileURLToPath(
+    new URL('../../runtimes/speech/whisperx/worker.py', import.meta.url),
+  );
+  const run = spawnSync(process.platform === 'win32' ? 'python' : 'python3', [worker, 'align'], {
+    env: { ...process.env, PYTHONPATH: root },
+    input: JSON.stringify({
+      audioPath: 'a.wav',
+      language: 'en',
+      model: 'tiny',
+      device: 'cpu',
+      computeType: 'int8',
+    }),
+    encoding: 'utf8',
+  });
+  expect(JSON.parse(run.stdout)).toEqual({
+    transcript: 'Hi',
+    words: [{ text: 'Hi', startSeconds: 0, endSeconds: 1 }],
+  });
 });

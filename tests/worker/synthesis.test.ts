@@ -224,4 +224,89 @@ describe.skipIf(!hasMedia)('worker speech synthesis', () => {
     });
     expect(receipts.usage).toMatchObject({ actualUsdMicros: 400, estimatedUsdMicros: 500 });
   }, 180_000);
+
+  it('aligns against the length of the finished take, not the one the provider reported', async () => {
+    useFakeRenderer();
+    const harness = await createHarness({
+      overrides: { voice, providers: { voice: espeakSelection() } },
+      scenes: oneScene,
+    });
+    const seen: (number | null)[] = [];
+    await harness.request('job.run', 'run');
+    await harness.worker({
+      providers: {
+        voice: (selection, context) => {
+          const inner = hosted(selection, context);
+          return {
+            ...inner,
+            descriptor: { ...inner.descriptor, id: selection.id },
+            estimate: async () => ({
+              expectedUsdMicros: 0,
+              upperBoundUsdMicros: 0,
+              validUntil: null,
+              uncertainty: [],
+            }),
+            synthesize: async (request, operation) => {
+              const result = await inner.synthesize(request, operation);
+              return {
+                ...result,
+                actualUsdMicros: 0,
+                words: null,
+                audio: { ...result.audio, media: { ...result.audio.media!, durationUs: 1 } },
+              };
+            },
+          };
+        },
+        alignment: async () =>
+          ({
+            align: async (request: { audio: { media: { durationUs: number } | null }[] }) => {
+              seen.push(request.audio[0]!.media!.durationUs);
+              throw new Error('stop here');
+            },
+          }) as never,
+      },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toBeGreaterThan(300_000);
+  }, 120_000);
+
+  it('keeps the music playing after the last spoken word', async () => {
+    useFakeRenderer();
+    const tone = spawnSync(
+      'ffmpeg',
+      ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-f', 'wav', '-'],
+      { maxBuffer: 4 * 1024 * 1024 },
+    ).stdout;
+    const harness = await createHarness({
+      files: [{ path: 'materials/bed.wav', content: tone, kind: 'media' }],
+      overrides: {
+        voice,
+        providers: { voice: espeakSelection() },
+        audio: {
+          music: { enabled: true, assetId: 'bed', gainDb: -6 },
+          effects: false,
+          ducking: true,
+        },
+      },
+      scenes: ({ evidenceId }) => [
+        ...oneScene({ evidenceId }),
+        harnessScene('scene_b', { kind: 'text', headline: 'End', body: 'Card' }, evidenceId, ''),
+      ],
+    });
+    await harness.request('job.run', 'run');
+    expect((await harness.worker()).handled[0]!.outcome).toBe('waiting');
+    const mix = spawnSync(
+      'bash',
+      ['-c', `ls ${harness.directory}/*/jobs/*/work/final/*/final-mix.wav`],
+      {
+        encoding: 'utf8',
+      },
+    ).stdout.trim();
+    const tail = spawnSync(
+      'ffmpeg',
+      ['-hide_banner', '-sseof', '-1', '-i', mix, '-af', 'volumedetect', '-f', 'null', '-'],
+      { encoding: 'utf8' },
+    ).stderr;
+    expect(Number(/mean_volume: (-?[\d.]+)/.exec(tail)?.[1])).toBeGreaterThan(-40);
+  }, 120_000);
 });
