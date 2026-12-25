@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.metadata
 import json
 import platform
@@ -60,7 +61,9 @@ def align(payload: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     command = sys.argv[1]
     payload = json.load(sys.stdin)
-    result = capabilities() if command == "capabilities" else align(payload)
+    # WhisperX logs to stdout, which must carry nothing but the JSON result.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = capabilities() if command == "capabilities" else align(payload)
     json.dump(result, sys.stdout, ensure_ascii=False, separators=(",", ":"))
 
 
