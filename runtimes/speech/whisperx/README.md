@@ -4,6 +4,8 @@ This runtime is not installed with TutorialX core and never downloads a model du
 installation. It pins WhisperX 3.8.6 in `pyproject.toml`; `uv.lock` freezes the complete Python
 environment for Python 3.10 through 3.13.
 
+The worker needs the NLTK `punkt_tab` tokenizer in `~/nltk_data/tokenizers`.
+
 Install only when local alignment is selected:
 
 ```sh

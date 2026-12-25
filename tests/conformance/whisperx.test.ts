@@ -193,3 +193,25 @@ it('rejects cancellation, unsupported languages, and scene/audio mismatches', as
     ),
   ).rejects.toThrow('cancelled whisperx fixture');
 });
+
+it('asks for the approved words in the language code Whisper knows', async () => {
+  const { root, runner, config, context, audio, scene } = await fixture();
+  const inputs: Parameters<WhisperXRunner['align']>[0][] = [];
+  const provider = createWhisperXAlignmentProvider(config, {
+    audioRoot: root,
+    pythonPath: '/runtime/python',
+    workerPath: '/runtime/worker.py',
+    runner: {
+      ...runner,
+      align: (input, signal) => {
+        inputs.push(input);
+        return runner.align(input, signal);
+      },
+    },
+  });
+  await provider.align(
+    { audio: [audio], scenes: [scene], language: 'en-US', planRevision: 1 },
+    context,
+  );
+  expect(inputs).toMatchObject([{ language: 'en', text: 'TutorialX version 42 works' }]);
+});

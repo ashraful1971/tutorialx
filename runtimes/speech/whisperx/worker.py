@@ -32,8 +32,14 @@ def align(payload: dict[str, Any]) -> dict[str, Any]:
     align_model, metadata = whisperx.load_align_model(
         language_code=payload["language"], device=device
     )
+    transcript = " ".join(
+        str(segment.get("text", "")).strip() for segment in transcription["segments"]
+    ).strip()
+    # Time the approved words. The transcript is only used to report what was said differently.
+    text = str(payload.get("text", "")).strip() or transcript
+    spoken = [{"text": text, "start": 0.0, "end": len(audio) / 16000}]
     result = whisperx.align(
-        transcription["segments"], align_model, metadata, audio, device, return_char_alignments=False
+        spoken, align_model, metadata, audio, device, return_char_alignments=False
     )
     words = []
     for segment in result.get("segments", []):
@@ -46,7 +52,7 @@ def align(payload: dict[str, Any]) -> dict[str, Any]:
                 }
             )
     return {
-        "transcript": " ".join(str(segment.get("text", "")).strip() for segment in result.get("segments", [])).strip(),
+        "transcript": transcript,
         "words": words,
     }
 

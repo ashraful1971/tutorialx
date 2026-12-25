@@ -36,6 +36,8 @@ export interface WhisperXRunner {
   align(
     input: {
       audioPath: string;
+      /** Approved narration; the worker times these words instead of the ones it hears. */
+      text: string;
       language: string;
       model: string;
       device: 'cpu' | 'cuda';
@@ -155,6 +157,8 @@ function subprocessRunner(options: WhisperXOptions): WhisperXRunner {
         env: {
           ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
           ...(process.env.LANG ? { LANG: process.env.LANG } : {}),
+          // The speech and alignment models are cached under the home directory.
+          ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
           ...options.environment,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -362,12 +366,16 @@ export function createWhisperXAlignmentProvider(
         signal.throwIfAborted();
         const durationUs = artifact.media?.durationUs;
         if (!durationUs) throw new Error('WHISPERX_AUDIO_DURATION_MISSING');
+        const scene = request.scenes[index];
+        if (!scene) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
         outputs.push(
           validatedOutput(
             await runner.align(
               {
                 audioPath: await audioPath(options.audioRoot, artifact),
-                language: request.language,
+                text: scene.narration.trim(),
+                // Whisper names languages without a region: "en", not "en-US".
+                language: request.language.split('-')[0]!.toLowerCase(),
                 model: config.model,
                 device: config.device,
                 computeType: config.computeType,
@@ -377,7 +385,6 @@ export function createWhisperXAlignmentProvider(
             durationUs,
           ),
         );
-        if (!request.scenes[index]) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
       }
       let offsetUs = 0;
       const cues = [];
