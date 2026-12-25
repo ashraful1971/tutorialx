@@ -36,6 +36,8 @@ export interface WhisperXRunner {
   align(
     input: {
       audioPath: string;
+      /** The approved narration; its words are timed instead of the transcribed ones. */
+      text: string;
       language: string;
       model: string;
       device: 'cpu' | 'cuda';
@@ -362,11 +364,14 @@ export function createWhisperXAlignmentProvider(
         signal.throwIfAborted();
         const durationUs = artifact.media?.durationUs;
         if (!durationUs) throw new Error('WHISPERX_AUDIO_DURATION_MISSING');
+        const scene = request.scenes[index];
+        if (!scene) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
         outputs.push(
           validatedOutput(
             await runner.align(
               {
                 audioPath: await audioPath(options.audioRoot, artifact),
+                text: scene.narration,
                 language: request.language,
                 model: config.model,
                 device: config.device,
@@ -377,7 +382,6 @@ export function createWhisperXAlignmentProvider(
             durationUs,
           ),
         );
-        if (!request.scenes[index]) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
       }
       let offsetUs = 0;
       const cues = [];
