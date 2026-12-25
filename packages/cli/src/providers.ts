@@ -345,6 +345,20 @@ export async function createAlignmentProvider(
     audioRoot: context.jobDirectory,
     pythonPath: runtime.whisperxPython,
     workerPath: runtime.whisperxWorker,
+    // Its models and sentence data are cached under the home folder.
+    environment: Object.fromEntries(
+      [
+        'HOME',
+        'HF_HOME',
+        'NLTK_DATA',
+        'HTTPS_PROXY',
+        'NO_PROXY',
+        'SSL_CERT_FILE',
+        'REQUESTS_CA_BUNDLE',
+      ]
+        .filter((name) => process.env[name])
+        .map((name) => [name, process.env[name]!]),
+    ),
   });
 }
 
