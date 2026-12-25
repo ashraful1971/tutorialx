@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -345,6 +346,15 @@ export async function createAlignmentProvider(
     audioRoot: context.jobDirectory,
     pythonPath: runtime.whisperxPython,
     workerPath: runtime.whisperxWorker,
+    // Where the worker finds its downloaded models, and whether it may look for newer ones.
+    environment: {
+      HOME: homedir(),
+      ...Object.fromEntries(
+        ['HF_HOME', 'HF_HUB_OFFLINE'].flatMap((name) =>
+          process.env[name] ? [[name, process.env[name]]] : [],
+        ),
+      ),
+    },
   });
 }
 

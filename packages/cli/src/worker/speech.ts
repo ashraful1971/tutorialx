@@ -91,6 +91,59 @@ async function estimatedWords(
   return proportionalWords(written, written.map(wordWeight), range);
 }
 
+const spokenToken = (text: string) => text.toLowerCase().replaceAll(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * Lay measured times over the approved words. Recognition mishears names and writes numbers its own
+ * way, so its text never reaches captions or cues: words it got right carry their times, and the
+ * words between them share the time in between. Null when too little matched to trust the times.
+ */
+export function scriptWordTimes(
+  script: string,
+  heard: readonly TimedWord[],
+  durationUs: number,
+): TimedWord[] | null {
+  const written = script.match(/\S+/gu) ?? [];
+  const left = written.map(spokenToken);
+  const right = heard.map((word) => spokenToken(word.text));
+  // Longest common subsequence, so one misheard word cannot shift the rest.
+  const best = Array.from({ length: left.length + 1 }, () =>
+    new Array<number>(right.length + 1).fill(0),
+  );
+  for (let i = left.length - 1; i >= 0; i--)
+    for (let j = right.length - 1; j >= 0; j--)
+      best[i]![j] =
+        left[i] && left[i] === right[j]
+          ? best[i + 1]![j + 1]! + 1
+          : Math.max(best[i + 1]![j]!, best[i]![j + 1]!);
+  if (written.length === 0 || best[0]![0]! * 2 < written.length) return null;
+  const times: (TimedWord['range'] | null)[] = written.map(() => null);
+  for (let i = 0, j = 0; i < left.length && j < right.length; )
+    if (left[i] && left[i] === right[j]) times[i++] = heard[j++]!.range;
+    else if (best[i + 1]![j]! >= best[i]![j + 1]!) i++;
+    else j++;
+  const result: TimedWord[] = [];
+  for (let at = 0; at < written.length; ) {
+    const range = times[at];
+    if (range) {
+      result.push({ text: written[at++]!, range });
+      continue;
+    }
+    let end = at;
+    while (end < written.length && !times[end]) end++;
+    const startUs =
+      result.at(-1)?.range.endUs ?? Math.min(heard[0]!.range.startUs, times[end]!.startUs);
+    const endUs = times[end]?.startUs ?? Math.max(heard.at(-1)!.range.endUs, startUs);
+    const gap = written.slice(at, end);
+    const filled = proportionalWords(gap, gap.map(wordWeight), { startUs, endUs });
+    // No room was measured for these words, so the times around them cannot be right.
+    if (!filled || endUs > durationUs) return null;
+    result.push(...filled);
+    at = end;
+  }
+  return result;
+}
+
 export const speechStage: StageDefinition = {
   id: 'speech',
   applies: ({ settings }) => settings.voice.mode === 'synthesize',
@@ -285,9 +338,9 @@ export const speechStage: StageDefinition = {
             },
             contextFor(scene.id, 'a'),
           );
-          const aligned0 = aligned.captions.cues.flatMap((cue) => cue.words);
-          if (aligned0.length > 0) {
-            words = aligned0.map((word) => ({ text: word.text, range: word.range }));
+          const heard = aligned.captions.cues.flatMap((cue) => cue.words);
+          words = scriptWordTimes(request.text, heard, durationUs);
+          if (words) {
             timing = 'alignment-whisperx';
           }
         } catch (error) {

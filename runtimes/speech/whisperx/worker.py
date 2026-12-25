@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.metadata
 import json
 import platform
@@ -24,13 +25,15 @@ def align(payload: dict[str, Any]) -> dict[str, Any]:
     import whisperx
 
     device = payload["device"]
+    # Jobs carry tags such as en-US; WhisperX only knows the language part.
+    language = payload["language"].split("-")[0].lower()
     audio = whisperx.load_audio(payload["audioPath"])
     model = whisperx.load_model(
-        payload["model"], device, compute_type=payload["computeType"], language=payload["language"]
+        payload["model"], device, compute_type=payload["computeType"], language=language
     )
-    transcription = model.transcribe(audio, batch_size=4, language=payload["language"])
+    transcription = model.transcribe(audio, batch_size=4, language=language)
     align_model, metadata = whisperx.load_align_model(
-        language_code=payload["language"], device=device
+        language_code=language, device=device
     )
     result = whisperx.align(
         transcription["segments"], align_model, metadata, audio, device, return_char_alignments=False
@@ -54,7 +57,9 @@ def align(payload: dict[str, Any]) -> dict[str, Any]:
 def main() -> None:
     command = sys.argv[1]
     payload = json.load(sys.stdin)
-    result = capabilities() if command == "capabilities" else align(payload)
+    # Library banners/warnings must never corrupt the JSON result on stdout.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = capabilities() if command == "capabilities" else align(payload)
     json.dump(result, sys.stdout, ensure_ascii=False, separators=(",", ":"))
 
 
