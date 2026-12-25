@@ -157,8 +157,17 @@ function subprocessRunner(options: WhisperXOptions): WhisperXRunner {
         env: {
           ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
           ...(process.env.LANG ? { LANG: process.env.LANG } : {}),
-          // The speech and alignment models are cached under the home directory.
-          ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
+          // Models are cached under the home directory, and fetched the first time.
+          ...Object.fromEntries(
+            [
+              'HOME',
+              'HF_HUB_OFFLINE',
+              'HTTPS_PROXY',
+              'NO_PROXY',
+              'SSL_CERT_FILE',
+              'REQUESTS_CA_BUNDLE',
+            ].flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])),
+          ),
           ...options.environment,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
