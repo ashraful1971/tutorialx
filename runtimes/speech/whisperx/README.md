@@ -16,5 +16,8 @@ that run. CPU mode uses `device: "cpu"` with `computeType: "int8"` and is suppor
 CUDA remains an explicit separate configuration.
 
 The Node adapter launches `worker.py` with isolated Python mode, bounded JSON input/output, an
-operation deadline, and forceful cancellation. Only an explicit environment map is added beyond
-`PATH` and `LANG`; portable job records never carry tokens or model-cache credentials.
+operation deadline, and forceful cancellation. The worker times the scene's own narration text, so
+captions keep its spelling and numbers; what was heard is only used to report deviations. Beyond
+`PATH` and `LANG` it receives the model cache, proxy, and certificate variables (`HOME`, `HF_HOME`,
+`HF_HUB_OFFLINE`, `HTTPS_PROXY`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`) and an explicit environment
+map; portable job records never carry tokens or model-cache credentials.

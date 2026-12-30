@@ -272,7 +272,12 @@ export const speechStage: StageDefinition = {
           const aligned = await alignment.align(
             {
               audio: [
-                { ...result.audio, storage: { kind: 'local', path: rel(environment, audioPath) } },
+                // `media` is measured after settlePace, so a slowed take keeps its real length.
+                {
+                  ...result.audio,
+                  media,
+                  storage: { kind: 'local', path: rel(environment, audioPath) },
+                },
               ] as ArtifactManifest[],
               scenes: [scene],
               language: environment.settings.language,

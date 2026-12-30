@@ -36,6 +36,8 @@ export interface WhisperXRunner {
   align(
     input: {
       audioPath: string;
+      /** The narration that was spoken. Its own words are timed, so spelling and numbers match it. */
+      text: string;
       language: string;
       model: string;
       device: 'cpu' | 'cuda';
@@ -146,6 +148,16 @@ function descriptor(config: WhisperXConfiguration): ProviderDescriptor & { kind:
   };
 }
 
+/** What the worker needs to find or fetch its models behind a proxy or a private certificate. */
+const modelAccessVariables = [
+  'HOME',
+  'HF_HOME',
+  'HF_HUB_OFFLINE',
+  'HTTPS_PROXY',
+  'SSL_CERT_FILE',
+  'REQUESTS_CA_BUNDLE',
+];
+
 function subprocessRunner(options: WhisperXOptions): WhisperXRunner {
   const invoke = (command: 'capabilities' | 'align', input: JsonObject, signal: AbortSignal) =>
     new Promise<unknown>((accept, reject) => {
@@ -155,6 +167,11 @@ function subprocessRunner(options: WhisperXOptions): WhisperXRunner {
         env: {
           ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
           ...(process.env.LANG ? { LANG: process.env.LANG } : {}),
+          ...Object.fromEntries(
+            modelAccessVariables.flatMap((name) =>
+              process.env[name] ? [[name, process.env[name]]] : [],
+            ),
+          ),
           ...options.environment,
         },
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -362,11 +379,14 @@ export function createWhisperXAlignmentProvider(
         signal.throwIfAborted();
         const durationUs = artifact.media?.durationUs;
         if (!durationUs) throw new Error('WHISPERX_AUDIO_DURATION_MISSING');
+        const scene = request.scenes[index];
+        if (!scene) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
         outputs.push(
           validatedOutput(
             await runner.align(
               {
                 audioPath: await audioPath(options.audioRoot, artifact),
+                text: scene.narration.trim(),
                 language: request.language,
                 model: config.model,
                 device: config.device,
@@ -377,7 +397,6 @@ export function createWhisperXAlignmentProvider(
             durationUs,
           ),
         );
-        if (!request.scenes[index]) throw new Error('WHISPERX_SCENE_AUDIO_MISMATCH');
       }
       let offsetUs = 0;
       const cues = [];

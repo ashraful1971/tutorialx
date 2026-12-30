@@ -23,13 +23,15 @@ async function fixture(output?: Awaited<ReturnType<WhisperXRunner['align']>>) {
     join(root, 'narration.wav'),
     'fixture audio is not decoded by the injected runner',
   );
+  const inputs: Parameters<WhisperXRunner['align']>[0][] = [];
   const runner: WhisperXRunner = {
     capabilities: async (signal) => {
       signal.throwIfAborted();
       return { version: '3.8.6', pythonVersion: '3.12.16', devices: ['cpu'] };
     },
-    align: async (_input, signal) => {
+    align: async (input, signal) => {
       signal.throwIfAborted();
+      inputs.push(input);
       return (
         output ?? {
           transcript: 'TutorialX version 42 works',
@@ -97,7 +99,7 @@ async function fixture(output?: Awaited<ReturnType<WhisperXRunner['align']>>) {
     },
   });
   const scene = { ...samplePlan().scenes[0]!, narration: 'TutorialX version 42 works' };
-  return { root, runner, config, provider, context, audio, scene };
+  return { root, runner, inputs, config, provider, context, audio, scene };
 }
 
 it('reports locked CPU capabilities and passes alignment provider conformance', async () => {
@@ -123,7 +125,7 @@ it('reports locked CPU capabilities and passes alignment provider conformance', 
 });
 
 it('normalizes CPU alignment and preserves product terms and numbers', async () => {
-  const { provider, context, audio, scene } = await fixture();
+  const { provider, context, audio, scene, inputs } = await fixture();
   const result = alignmentResultSchema.parse(
     await provider.align(
       { audio: [audio], scenes: [scene], language: 'en-US', planRevision: 1 },
@@ -141,6 +143,7 @@ it('normalizes CPU alignment and preserves product terms and numbers', async () 
     '42',
     'works',
   ]);
+  expect(inputs[0]!.text).toBe('TutorialX version 42 works');
   expect(result.deviations).toEqual([]);
 });
 
