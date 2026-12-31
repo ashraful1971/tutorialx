@@ -196,7 +196,15 @@ export function createSubmissionHandler(dependencies: ActionDependencies) {
           ),
           'Review references another output variant.',
         );
-        const artifacts = await persistence.repository.artifacts(input.jobId, null, 100);
+        // Every page: a revised video soon holds more files than one page lists.
+        const accepted = new Set<string>();
+        let cursor: string | null = null;
+        do {
+          const page: Awaited<ReturnType<typeof persistence.repository.artifacts>> =
+            await persistence.repository.artifacts(input.jobId, cursor, 100);
+          for (const artifact of page.artifacts) accepted.add(artifact.id);
+          cursor = page.nextCursor;
+        } while (cursor !== null);
         for (const finding of input.findings) {
           owner(finding);
           assert(
@@ -206,9 +214,7 @@ export function createSubmissionHandler(dependencies: ActionDependencies) {
             'Finding belongs to another variant or scene.',
           );
           assert(
-            finding.evidenceArtifactIds.every((artifactId) =>
-              artifacts.artifacts.some((artifact) => artifact.id === artifactId),
-            ),
+            finding.evidenceArtifactIds.every((artifactId) => accepted.has(artifactId)),
             'Finding references an unaccepted artifact.',
           );
         }

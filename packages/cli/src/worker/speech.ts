@@ -272,7 +272,12 @@ export const speechStage: StageDefinition = {
           const aligned = await alignment.align(
             {
               audio: [
-                { ...result.audio, storage: { kind: 'local', path: rel(environment, audioPath) } },
+                {
+                  ...result.audio,
+                  // A slowed take is longer than the provider's, so its words end later too.
+                  media,
+                  storage: { kind: 'local', path: rel(environment, audioPath) },
+                },
               ] as ArtifactManifest[],
               scenes: [scene],
               language: environment.settings.language,
