@@ -186,6 +186,7 @@ it('returns explicit findings for omitted and unalignable words without invented
     },
     context,
   );
+  expect(result.captions.cues[0]!.text).toBe('TutorialX 42');
   expect(result.captions.cues[0]!.words).toEqual([
     { text: 'TutorialX', range: { startUs: 0, endUs: 300_000 } },
   ]);
