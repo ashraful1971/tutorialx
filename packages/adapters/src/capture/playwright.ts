@@ -421,6 +421,14 @@ export function createPlaywrightCaptureProvider(
               element.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' }),
             );
             await page.waitForTimeout(scrollDurationMs);
+            // A slow machine can still be scrolling; measure only once the target stops moving.
+            let previous = '';
+            for (let still = 0, tries = 0; still < 2 && tries < 40; tries++) {
+              const box = JSON.stringify(await locator.boundingBox());
+              still = box === previous ? still + 1 : 0;
+              previous = box;
+              await page.waitForTimeout(50);
+            }
             focus = normalizeFocus(await locator.boundingBox(), request.viewport);
           } else {
             focus = normalizeFocus(await locator.boundingBox(), request.viewport);
