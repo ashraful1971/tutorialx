@@ -147,6 +147,28 @@ it('normalizes CPU alignment and preserves product terms and numbers', async () 
   expect(result.deviations).toEqual([]);
 });
 
+it('captions the narration wording when the transcript spells it differently', async () => {
+  const { provider, context, audio, scene } = await fixture({
+    transcript: '90 seconds',
+    words: [
+      { text: 'ninety', startSeconds: 0, endSeconds: 0.3 },
+      { text: 'seconds', startSeconds: 0.3, endSeconds: 0.8 },
+    ],
+  });
+  const result = await provider.align(
+    {
+      audio: [audio],
+      scenes: [{ ...scene, narration: 'ninety seconds' }],
+      language: 'en-US',
+      planRevision: 1,
+    },
+    context,
+  );
+  expect(result.captions.cues[0]!.text).toBe('ninety seconds');
+  expect(result.transcript).toBe('90 seconds');
+  expect(result.deviations).toEqual([{ expected: 'ninety', observed: '90', range: null }]);
+});
+
 it('returns explicit findings for omitted and unalignable words without invented ranges', async () => {
   const { provider, context, audio, scene } = await fixture({
     transcript: 'TutorialX 42',

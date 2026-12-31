@@ -419,7 +419,7 @@ export function createWhisperXAlignmentProvider(
           cues.push({
             id: `caption_${index + 1}`,
             sceneId: scene.id,
-            text: output.transcript,
+            text: words.map((word) => word.text).join(' '),
             range: { startUs: words[0]!.range.startUs, endUs: words.at(-1)!.range.endUs },
             words,
           });
